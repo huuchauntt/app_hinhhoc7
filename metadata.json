@@ -1,0 +1,10 @@
+{
+  "name": "GeoSmart 7A9 – Trợ Lý Hình Học 7 Tương Tác",
+  "description": "Ứng dụng học Hình học lớp 7 tương tác kiểu GeoGebra: chuẩn hóa ký hiệu Toán học, phân tích đề tự động (Rule-based & Gemini AI), dựng hình động 60fps từng bước và lập bảng Giả thiết – Kết luận.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
