@@ -1962,16 +1962,16 @@ export function evaluateGeometryScene(
 
         const cleanedSources = rawSources.map((src) =>
           src
-            .replace(/^(?:(?:câu|ý)\s+)?[a-e]\s*[).:]\s*/i, '')
+            .replace(/^(?:(?:câu|ý)\s+)?(?:[a-e]|[1-9]\d?)\s*[).:]\s*/i, '')
             .replace(
-              /^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|cm\b|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định|cho\s+biết)\s*:?\s*/i,
+              /^(?:(?:từ\s+đó\s+)?(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|c\s*\.?\s*m\s*\.?\s*r|c\s*\/?\s*m\s*r|c\s*\.?\s*m|c\s*\/\s*m|cmr|cm|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định|cho\s+biết))\s*:?\s*/i,
               ''
             )
             .trim()
         );
         const goalText = cleanedSources.join(' ; ');
         const goalStripped = stripAngleHats(goalText);
-        const isCalcStep = /^(?:(?:câu|ý)\s+)?(?:[a-e]\s*[).:]\s*)?(?:hãy\s+)?(?:tính|tìm|xác\s+định)/i.test(
+        const isCalcStep = /^(?:(?:câu|ý)\s+)?(?:(?:[a-e]|[1-9]\d?)\s*[).:]\s*)?(?:từ\s+đó\s+)?(?:hãy\s+)?(?:tính|tìm|xác\s+định)/i.test(
           step.originalSentence || ''
         );
 
@@ -2111,11 +2111,7 @@ export function evaluateGeometryScene(
           const tok = sm[0];
           const a = sm[1];
           const b = sm[2];
-          if (tok === 'GT' || tok === 'KL') continue;
-          if (tok === 'CM') {
-            const after = goalStripped.slice((sm.index ?? 0) + 2);
-            if (/^\s*(?::|rằng|△|Δ|tam\s+giác|[A-Z]{2})/i.test(after)) continue;
-          }
+          if (tok === 'GT' || tok === 'KL' || tok === 'CM' || tok === 'CMR') continue;
           addConclusionSeg(a, b, true);
         }
         break;
@@ -2138,15 +2134,15 @@ export function evaluateGeometryScene(
     for (const part of rawParts) {
       const cleaned = stripAngleHats(
         part
-          .replace(/^(?:(?:câu|ý)\s+)?[a-e]\s*[).:]\s*/i, '')
+          .replace(/^(?:(?:câu|ý)\s+)?(?:[a-e]|[1-9]\d?)\s*[).:]\s*/i, '')
           .replace(
-            /^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|cm\b|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định|cho\s+biết)\s*:?\s*/i,
+            /^(?:(?:từ\s+đó\s+)?(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|c\s*\.?\s*m\s*\.?\s*r|c\s*\/?\s*m\s*r|c\s*\.?\s*m|c\s*\/\s*m|cmr|cm|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định|cho\s+biết))\s*:?\s*/i,
             ''
           )
       );
       const tokens = cleaned.match(/(?<![A-Za-z])[A-Z]{2,3}(?![A-Za-z])/g) || [];
       tokens.forEach((tok) => {
-        if (tok !== 'CM' && tok !== 'GT' && tok !== 'KL') {
+        if (tok !== 'CM' && tok !== 'CMR' && tok !== 'GT' && tok !== 'KL') {
           highlightSet.add(tok);
         }
       });

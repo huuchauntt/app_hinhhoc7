@@ -305,6 +305,7 @@ export function preprocessMathText(raw: string): PreprocessResult {
     [/(?<![A-Za-zÀ-ỹ])([Gg])oc(?![A-Za-zÀ-ỹ])/g, '$1óc'],
     [/(?<![A-Za-zÀ-ỹ])([Cc])ho(?![A-Za-zÀ-ỹ])/g, '$1ho'],
     [/(?<![A-Za-zÀ-ỹ])([Vv])uong(?![A-Za-zÀ-ỹ])/g, '$1uông'],
+    [/(?<![A-Za-zÀ-ỹ])([Ss])o\s+sanh(?![A-Za-zÀ-ỹ])/g, '$1o sánh'],
     [/(?<![A-Za-zÀ-ỹ])la(?=\s+[A-Z]{2,3}(?![A-Za-zÀ-ỹ])|\s+(?:trung|đường|tia|tam|góc|phân))/g, 'là'],
   ];
   for (const [rx, rep] of UNACCENTED_PHRASES) {
