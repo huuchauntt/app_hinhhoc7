@@ -43,12 +43,38 @@ export async function parseGeometryProblem(rawText: string, mode: ParserMode): P
         ? data.quizzes
         : buildQuizzesFromSteps(data.steps);
 
+    let validationWarning: string | undefined;
+    for (const st of data.steps as any[]) {
+      const p = st?.params;
+      if (p?.validationWarning) {
+        validationWarning = p.validationWarning;
+        break;
+      }
+      if (Array.isArray(p?.vertices) && p.vertices.length === 3 && p?.sideLengths) {
+        const [v0, v1, v2] = p.vertices as string[];
+        const sl = p.sideLengths as Record<string, number>;
+        const s01 = sl[`${v0}${v1}`] ?? sl[`${v1}${v0}`];
+        const s12 = sl[`${v1}${v2}`] ?? sl[`${v2}${v1}`];
+        const s02 = sl[`${v0}${v2}`] ?? sl[`${v2}${v0}`];
+        if (s01 !== undefined && s12 !== undefined && s02 !== undefined) {
+          const sorted = [s01, s12, s02].sort((a, b) => a - b);
+          if (sorted[0] <= 0 || sorted[0] + sorted[1] <= sorted[2] + 1e-9) {
+            validationWarning = `Ba đoạn thẳng không thỏa mãn bất đẳng thức tam giác (${sorted[0]} + ${sorted[1]} ≤ ${sorted[2]}). Không thể dựng được △${v0}${v1}${v2}.`;
+            p.triangleInequalityError = true;
+            p.validationWarning = validationWarning;
+            break;
+          }
+        }
+      }
+    }
+
     return {
       normalizedText,
       steps: data.steps,
       quizzes,
       source: 'gemini',
       modelUsed: data.modelUsed,
+      validationWarning,
     };
   } catch (err: any) {
     globalThis.clearTimeout(timeoutId);

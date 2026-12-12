@@ -193,14 +193,126 @@ export function evaluateGeometryScene(
         const sideA = getSide(v0, v1);
         const sideB = getSide(v0, v2);
 
-        if (baseLen && sideA && sideB && baseLen + sideA > sideB && baseLen + sideB > sideA && sideA + sideB > baseLen) {
+        const hasAll3Sides = baseLen !== undefined && sideA !== undefined && sideB !== undefined;
+        const invalidTriangle =
+          Boolean(p.triangleInequalityError) ||
+          (hasAll3Sides &&
+            !(
+              baseLen! > 0 &&
+              sideA! > 0 &&
+              sideB! > 0 &&
+              baseLen! + sideA! > sideB! + 1e-9 &&
+              baseLen! + sideB! > sideA! + 1e-9 &&
+              sideA! + sideB! > baseLen! + 1e-9
+            ));
+
+        if (invalidTriangle) {
+          const edges = [
+            { a: v1, b: v2, len: baseLen ?? 6 },
+            { a: v0, b: v1, len: sideA ?? 2 },
+            { a: v0, b: v2, len: sideB ?? 2 },
+          ].sort((x, y) => y.len - x.len);
+          const longest = edges[0];
+          const r1Seg = edges[1];
+          const r2Seg = edges[2];
+          const maxL = Math.max(0.6, longest.len);
+          const leftPt = longest.a;
+          const rightPt = longest.b;
+          const rLeft = r1Seg.a === leftPt || r1Seg.b === leftPt ? r1Seg.len : r2Seg.len;
+          const rRight = r1Seg.a === leftPt || r1Seg.b === leftPt ? r2Seg.len : r1Seg.len;
+          const pL = ensureFreePoint(leftPt, { x: -maxL / 2, y: -1.2 }, idx);
+          const pR = ensureFreePoint(rightPt, { x: pL.x + maxL, y: pL.y }, idx);
+          const actualL = Math.max(0.6, dist(pL, pR));
+          const ratio = actualL / maxL;
+          addSeg(leftPt, rightPt, idx, { colorHint: 'base', lengthLabel: `${longest.len} cm` });
+          circles.push(
+            {
+              id: `cir-${idx}-ineq-L`,
+              center: leftPt,
+              radius: Math.max(0.25, rLeft * ratio),
+              radiusLabel: `${rLeft} cm`,
+              stepIndex: idx,
+            },
+            {
+              id: `cir-${idx}-ineq-R`,
+              center: rightPt,
+              radius: Math.max(0.25, rRight * ratio),
+              radiusLabel: `${rRight} cm`,
+              stepIndex: idx,
+            }
+          );
+          break;
+        }
+
+        const verts = [v0, v1, v2];
+        const existing = verts.filter((v) => Boolean(points[v]));
+        const missing = verts.find((v) => !points[v]);
+
+        if (existing.length === 2 && missing) {
+          const [e1, e2] = existing;
+          const pE1 = points[e1].pos;
+          const pE2 = points[e2].pos;
+          const actualBase = Math.max(0.5, dist(pE1, pE2));
+          const midE = midpoint(pE1, pE2);
+          const uBase = normalize(sub(pE2, pE1));
+          let outN = perp(uBase);
+          const oppPtName =
+            (p.oppositeOf as string | undefined) ||
+            Object.keys(points).find(
+              (k) => !k.startsWith('_') && k !== e1 && k !== e2 && hasSegment(e1, k) && hasSegment(e2, k)
+            );
+          if (oppPtName && points[oppPtName]) {
+            const toOpp = sub(points[oppPtName].pos, midE);
+            const sameSide = Boolean(p.sameSide);
+            if (sameSide ? dot(outN, toOpp) < 0 : dot(outN, toOpp) > 0) {
+              outN = scale(outN, -1);
+            }
+          }
+          const sBaseCm = getSide(e1, e2);
+          const s1Cm = getSide(missing, e1);
+          const s2Cm = getSide(missing, e2);
+          let pMissing: Vec2;
+          if (
+            sBaseCm &&
+            s1Cm &&
+            s2Cm &&
+            sBaseCm + s1Cm > s2Cm &&
+            sBaseCm + s2Cm > s1Cm &&
+            s1Cm + s2Cm > sBaseCm
+          ) {
+            const ratio = actualBase / sBaseCm;
+            const aLen = s1Cm * ratio;
+            const bLen = s2Cm * ratio;
+            const xOff = (actualBase * actualBase + aLen * aLen - bLen * bLen) / (2 * actualBase);
+            const h = Math.sqrt(Math.max(0.05, aLen * aLen - xOff * xOff));
+            pMissing = add(add(pE1, scale(uBase, xOff)), scale(outN, h));
+          } else {
+            const shift = isObtuse ? 0.35 : isAcute ? -0.3 : -0.4;
+            const heightFactor = isObtuse ? 0.44 : 0.72;
+            pMissing = add(
+              add(midE, scale(uBase, actualBase * shift * 0.25)),
+              scale(outN, actualBase * heightFactor)
+            );
+          }
+          setDependentPoint(missing, pMissing, idx, false);
+        } else if (
+          baseLen &&
+          sideA &&
+          sideB &&
+          baseLen + sideA > sideB &&
+          baseLen + sideB > sideA &&
+          sideA + sideB > baseLen
+        ) {
           const p1 = ensureFreePoint(v1, { x: -baseLen / 2, y: -1.4 }, idx);
           const p2 = ensureFreePoint(v2, { x: p1.x + baseLen, y: p1.y }, idx);
           const actualBase = Math.max(0.5, dist(p1, p2));
           const ratio = actualBase / baseLen;
           const aLen = sideA * ratio;
           const bLen = sideB * ratio;
-          const cosVal = Math.max(-0.98, Math.min(0.98, (actualBase * actualBase + aLen * aLen - bLen * bLen) / (2 * actualBase * aLen)));
+          const cosVal = Math.max(
+            -0.98,
+            Math.min(0.98, (actualBase * actualBase + aLen * aLen - bLen * bLen) / (2 * actualBase * aLen))
+          );
           const angle = Math.acos(cosVal);
           const baseDir = normalize(sub(p2, p1));
           const p0 = add(p1, scale(rotate(baseDir, angle), aLen));
@@ -227,9 +339,9 @@ export function evaluateGeometryScene(
           ensureFreePoint(v2, { x: isObtuse ? 3.4 : 3.1, y: -1.6 }, idx);
         }
 
-        addSeg(v0, v1, idx, { colorHint: 'base', lengthLabel: sideA ? `${sideA} cm` : undefined });
-        addSeg(v1, v2, idx, { colorHint: 'base', lengthLabel: baseLen ? `${baseLen} cm` : undefined });
-        addSeg(v2, v0, idx, { colorHint: 'base', lengthLabel: sideB ? `${sideB} cm` : undefined });
+        if (!hasSegment(v0, v1)) addSeg(v0, v1, idx, { colorHint: 'base', lengthLabel: sideA ? `${sideA} cm` : undefined });
+        if (!hasSegment(v1, v2)) addSeg(v1, v2, idx, { colorHint: 'base', lengthLabel: baseLen ? `${baseLen} cm` : undefined });
+        if (!hasSegment(v2, v0)) addSeg(v2, v0, idx, { colorHint: 'base', lengthLabel: sideB ? `${sideB} cm` : undefined });
         break;
       }
 
@@ -246,54 +358,176 @@ export function evaluateGeometryScene(
         const l2Cm = getSide(rightAt, leg2);
         const hypCm = getSide(leg1, leg2);
 
+        if (p.triangleInequalityError) {
+          const edges = [
+            { a: leg1, b: leg2, len: hypCm ?? 6 },
+            { a: rightAt, b: leg1, len: l1Cm ?? 2 },
+            { a: rightAt, b: leg2, len: l2Cm ?? 2 },
+          ].sort((x, y) => y.len - x.len);
+          const longest = edges[0];
+          const r1Seg = edges[1];
+          const r2Seg = edges[2];
+          const maxL = Math.max(0.6, longest.len);
+          const leftPt = longest.a;
+          const rightPt = longest.b;
+          const rLeft = r1Seg.a === leftPt || r1Seg.b === leftPt ? r1Seg.len : r2Seg.len;
+          const rRight = r1Seg.a === leftPt || r1Seg.b === leftPt ? r2Seg.len : r1Seg.len;
+          const pL = ensureFreePoint(leftPt, { x: -maxL / 2, y: -1.2 }, idx);
+          const pR = ensureFreePoint(rightPt, { x: pL.x + maxL, y: pL.y }, idx);
+          const actualL = Math.max(0.6, dist(pL, pR));
+          const ratio = actualL / maxL;
+          addSeg(leftPt, rightPt, idx, { colorHint: 'base', lengthLabel: `${longest.len} cm` });
+          circles.push(
+            {
+              id: `cir-${idx}-ineq-L`,
+              center: leftPt,
+              radius: Math.max(0.25, rLeft * ratio),
+              radiusLabel: `${rLeft} cm`,
+              stepIndex: idx,
+            },
+            {
+              id: `cir-${idx}-ineq-R`,
+              center: rightPt,
+              radius: Math.max(0.25, rRight * ratio),
+              radiusLabel: `${rRight} cm`,
+              stepIndex: idx,
+            }
+          );
+          break;
+        }
+
         const order = p.sideOrder as { shorter: [string, string]; longer: [string, string] } | undefined;
         const isPair = (pair: [string, string], a: string, b: string) =>
           (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a);
         const wantLeg2Shorter = Boolean(order && isPair(order.shorter, rightAt, leg2) && isPair(order.longer, rightAt, leg1));
-
-        const pRight = ensureFreePoint(rightAt, { x: -2.6, y: -1.5 }, idx);
-        const pLeg1 = ensureFreePoint(leg1, { x: -2.6, y: l1Cm ? -1.5 + Math.max(1.8, Math.min(4.8, l1Cm)) : 2.4 }, idx);
-
-        const dir1 = normalize(sub(pLeg1, pRight));
-        // Rotate clockwise 90 deg so leg2 extends to the right
-        const perpDir = { x: dir1.y, y: -dir1.x };
         const angleAtLeg1 = p.angles?.[leg1];
         const angleAtLeg2 = p.angles?.[leg2];
-        const leg1Len = Math.max(0.8, dist(pRight, pLeg1));
-        let defaultLeg2Len = p.isosceles ? leg1Len : wantLeg2Shorter ? leg1Len * 0.68 : leg1Len * 1.45;
-        if (l1Cm && l2Cm && l1Cm > 0) {
-          defaultLeg2Len = leg1Len * (l2Cm / l1Cm);
-        } else if (l1Cm && hypCm && hypCm > l1Cm) {
-          const derivedL2 = Math.sqrt(hypCm * hypCm - l1Cm * l1Cm);
-          defaultLeg2Len = leg1Len * (derivedL2 / l1Cm);
-        } else if (l2Cm && hypCm && hypCm > l2Cm) {
-          const derivedL1 = Math.sqrt(hypCm * hypCm - l2Cm * l2Cm);
-          defaultLeg2Len = leg1Len * (l2Cm / derivedL1);
-        } else if (typeof angleAtLeg1 === 'number' && angleAtLeg1 > 10 && angleAtLeg1 < 80) {
-          defaultLeg2Len = leg1Len * Math.tan(degToRad(angleAtLeg1));
-        } else if (typeof angleAtLeg2 === 'number' && angleAtLeg2 > 10 && angleAtLeg2 < 80) {
-          defaultLeg2Len = leg1Len / Math.tan(degToRad(angleAtLeg2));
-        }
+        const sameSide = Boolean(p.sameSide);
+        const findOppositeVertex = (e1: string, e2: string) =>
+          (p.oppositeOf as string | undefined) ||
+          Object.keys(points).find(
+            (k) => !k.startsWith('_') && k !== e1 && k !== e2 && hasSegment(e1, k) && hasSegment(e2, k)
+          );
 
-        let pLeg2: Vec2;
-        if (freePointOverrides[leg2]) {
-          // Project user drag onto the perpendicular ray so right angle at rightAt stays exact!
-          const projLen = dot(sub(freePointOverrides[leg2], pRight), perpDir);
-          const safeLen = Math.abs(projLen) < 0.7 ? (projLen >= 0 ? 0.7 : -0.7) : projLen;
-          pLeg2 = add(pRight, scale(perpDir, safeLen));
+        if (!points[rightAt] && points[leg1] && points[leg2]) {
+          // Second right triangle sharing hypotenuse leg1-leg2 (e.g. △ABC vuông tại B and △ADC vuông tại D)
+          const p1 = points[leg1].pos;
+          const p2 = points[leg2].pos;
+          const M = midpoint(p1, p2);
+          const hypLen = Math.max(0.6, dist(p1, p2));
+          const R = hypLen / 2;
+          const u = normalize(sub(p2, p1));
+          let outN = perp(u);
+          const oppName = findOppositeVertex(leg1, leg2);
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, M);
+            if (sameSide ? dot(outN, toOpp) < 0 : dot(outN, toOpp) > 0) {
+              outN = scale(outN, -1);
+            }
+          }
+          let alpha = degToRad(36);
+          if (p.isosceles) {
+            alpha = Math.PI / 4;
+          } else if (l1Cm && hypCm && hypCm > l1Cm) {
+            alpha = Math.acos(Math.min(0.95, Math.max(0.15, l1Cm / hypCm)));
+          } else if (l2Cm && hypCm && hypCm > l2Cm) {
+            alpha = Math.asin(Math.min(0.95, Math.max(0.15, l2Cm / hypCm)));
+          } else if (l1Cm && l2Cm && l1Cm > 0) {
+            alpha = Math.atan2(l2Cm, l1Cm);
+          } else if (typeof angleAtLeg1 === 'number' && angleAtLeg1 > 10 && angleAtLeg1 < 80) {
+            alpha = degToRad(angleAtLeg1);
+          } else if (typeof angleAtLeg2 === 'number' && angleAtLeg2 > 10 && angleAtLeg2 < 80) {
+            alpha = degToRad(90 - angleAtLeg2);
+          }
+          const pRight = add(M, add(scale(u, -R * Math.cos(2 * alpha)), scale(outN, R * Math.sin(2 * alpha))));
+          setDependentPoint(rightAt, pRight, idx, false);
+        } else if (points[rightAt] && points[leg2] && !points[leg1]) {
+          // Sharing rightAt and leg2
+          const pRight = points[rightAt].pos;
+          const pLeg2 = points[leg2].pos;
+          const dir2 = normalize(sub(pLeg2, pRight));
+          let perpDir = perp(dir2);
+          const oppName = findOppositeVertex(rightAt, leg2);
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, midpoint(pRight, pLeg2));
+            if (sameSide ? dot(perpDir, toOpp) < 0 : dot(perpDir, toOpp) > 0) {
+              perpDir = scale(perpDir, -1);
+            }
+          }
+          const leg2Len = Math.max(0.8, dist(pRight, pLeg2));
+          let defaultLeg1Len = p.isosceles ? leg2Len : wantLeg2Shorter ? leg2Len * 1.45 : leg2Len * 0.72;
+          if (l1Cm && l2Cm && l2Cm > 0) {
+            defaultLeg1Len = leg2Len * (l1Cm / l2Cm);
+          } else if (l2Cm && hypCm && hypCm > l2Cm) {
+            defaultLeg1Len = leg2Len * (Math.sqrt(hypCm * hypCm - l2Cm * l2Cm) / l2Cm);
+          }
+          const pLeg1 = add(pRight, scale(perpDir, defaultLeg1Len));
+          setDependentPoint(leg1, pLeg1, idx, false);
+        } else if (points[rightAt] && points[leg1] && !points[leg2]) {
+          // Sharing rightAt and leg1
+          const pRight = points[rightAt].pos;
+          const pLeg1 = points[leg1].pos;
+          const dir1 = normalize(sub(pLeg1, pRight));
+          let perpDir = { x: dir1.y, y: -dir1.x };
+          const oppName = findOppositeVertex(rightAt, leg1);
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, midpoint(pRight, pLeg1));
+            if (sameSide ? dot(perpDir, toOpp) < 0 : dot(perpDir, toOpp) > 0) {
+              perpDir = scale(perpDir, -1);
+            }
+          }
+          const leg1Len = Math.max(0.8, dist(pRight, pLeg1));
+          let defaultLeg2Len = p.isosceles ? leg1Len : wantLeg2Shorter ? leg1Len * 0.68 : leg1Len * 1.45;
+          if (l1Cm && l2Cm && l1Cm > 0) {
+            defaultLeg2Len = leg1Len * (l2Cm / l1Cm);
+          } else if (l1Cm && hypCm && hypCm > l1Cm) {
+            defaultLeg2Len = leg1Len * (Math.sqrt(hypCm * hypCm - l1Cm * l1Cm) / l1Cm);
+          }
+          const pLeg2 = add(pRight, scale(perpDir, defaultLeg2Len));
+          setDependentPoint(leg2, pLeg2, idx, false);
         } else {
-          pLeg2 = add(pRight, scale(perpDir, defaultLeg2Len));
+          const pRight = ensureFreePoint(rightAt, { x: -2.6, y: -1.5 }, idx);
+          const pLeg1 = ensureFreePoint(leg1, { x: -2.6, y: l1Cm ? -1.5 + Math.max(1.8, Math.min(4.8, l1Cm)) : 2.4 }, idx);
+
+          const dir1 = normalize(sub(pLeg1, pRight));
+          // Rotate clockwise 90 deg so leg2 extends to the right
+          const perpDir = { x: dir1.y, y: -dir1.x };
+          const leg1Len = Math.max(0.8, dist(pRight, pLeg1));
+          let defaultLeg2Len = p.isosceles ? leg1Len : wantLeg2Shorter ? leg1Len * 0.68 : leg1Len * 1.45;
+          if (l1Cm && l2Cm && l1Cm > 0) {
+            defaultLeg2Len = leg1Len * (l2Cm / l1Cm);
+          } else if (l1Cm && hypCm && hypCm > l1Cm) {
+            const derivedL2 = Math.sqrt(hypCm * hypCm - l1Cm * l1Cm);
+            defaultLeg2Len = leg1Len * (derivedL2 / l1Cm);
+          } else if (l2Cm && hypCm && hypCm > l2Cm) {
+            const derivedL1 = Math.sqrt(hypCm * hypCm - l2Cm * l2Cm);
+            defaultLeg2Len = leg1Len * (l2Cm / derivedL1);
+          } else if (typeof angleAtLeg1 === 'number' && angleAtLeg1 > 10 && angleAtLeg1 < 80) {
+            defaultLeg2Len = leg1Len * Math.tan(degToRad(angleAtLeg1));
+          } else if (typeof angleAtLeg2 === 'number' && angleAtLeg2 > 10 && angleAtLeg2 < 80) {
+            defaultLeg2Len = leg1Len / Math.tan(degToRad(angleAtLeg2));
+          }
+
+          let pLeg2: Vec2;
+          if (freePointOverrides[leg2]) {
+            // Project user drag onto the perpendicular ray so right angle at rightAt stays exact!
+            const projLen = dot(sub(freePointOverrides[leg2], pRight), perpDir);
+            const safeLen = Math.abs(projLen) < 0.7 ? (projLen >= 0 ? 0.7 : -0.7) : projLen;
+            pLeg2 = add(pRight, scale(perpDir, safeLen));
+          } else {
+            pLeg2 = add(pRight, scale(perpDir, defaultLeg2Len));
+          }
+
+          setDependentPoint(leg2, pLeg2, idx, true, {
+            type: 'perp_from',
+            origin: rightAt,
+            ref: leg1,
+          });
         }
 
-        setDependentPoint(leg2, pLeg2, idx, true, {
-          type: 'perp_from',
-          origin: rightAt,
-          ref: leg1,
-        });
-
-        addSeg(rightAt, leg1, idx, { colorHint: 'base', lengthLabel: l1Cm ? `${l1Cm} cm` : undefined });
-        addSeg(rightAt, leg2, idx, { colorHint: 'base', lengthLabel: l2Cm ? `${l2Cm} cm` : undefined });
-        addSeg(leg1, leg2, idx, { colorHint: 'base', lengthLabel: hypCm ? `${hypCm} cm` : undefined });
+        if (!hasSegment(rightAt, leg1)) addSeg(rightAt, leg1, idx, { colorHint: 'base', lengthLabel: l1Cm ? `${l1Cm} cm` : undefined });
+        if (!hasSegment(rightAt, leg2)) addSeg(rightAt, leg2, idx, { colorHint: 'base', lengthLabel: l2Cm ? `${l2Cm} cm` : undefined });
+        if (!hasSegment(leg1, leg2)) addSeg(leg1, leg2, idx, { colorHint: 'base', lengthLabel: hypCm ? `${hypCm} cm` : undefined });
 
         rightAngles.push({
           id: `ra-${idx}-${rightAt}`,
@@ -344,37 +578,118 @@ export function evaluateGeometryScene(
         const others = verts.filter((v) => v !== apex);
         const b1 = others[0] || 'B';
         const b2 = others[1] || 'C';
-
-        const pB1 = ensureFreePoint(b1, { x: -2.8, y: -1.7 }, idx);
-        const pB2 = ensureFreePoint(b2, { x: 2.8, y: -1.7 }, idx);
-
-        const mid = midpoint(pB1, pB2);
-        const baseDir = normalize(sub(pB2, pB1));
-        const upDir = perp(baseDir); // points +y when b1 is left of b2
-
-        const baseLen = dist(pB1, pB2);
         const apexDeg = p.angles?.[apex];
         const baseDeg = p.angles?.[b1] ?? p.angles?.[b2];
-        let apexHeight = Math.max(2.5, baseLen * 0.85);
-        if (typeof apexDeg === 'number' && apexDeg > 15 && apexDeg < 165) {
-          apexHeight = (baseLen / 2) / Math.tan(degToRad(apexDeg / 2));
-        } else if (typeof baseDeg === 'number' && baseDeg > 10 && baseDeg < 85) {
-          apexHeight = (baseLen / 2) * Math.tan(degToRad(baseDeg));
-        }
-        if (freePointOverrides[apex]) {
-          const h = dot(sub(freePointOverrides[apex], mid), upDir);
-          apexHeight = Math.abs(h) < 0.7 ? (h >= 0 ? 0.7 : -0.7) : h;
-        }
-        const pApex = add(mid, scale(upDir, apexHeight));
-        setDependentPoint(apex, pApex, idx, true, {
-          type: 'isosceles_apex',
-          base1: b1,
-          base2: b2,
-        });
+        const sameSide = Boolean(p.sameSide);
+        const findOpp = (e1: string, e2: string) =>
+          (p.oppositeOf as string | undefined) ||
+          Object.keys(points).find(
+            (k) => !k.startsWith('_') && k !== e1 && k !== e2 && hasSegment(e1, k) && hasSegment(e2, k)
+          );
 
-        addSeg(apex, b1, idx, { colorHint: 'base' });
-        addSeg(apex, b2, idx, { colorHint: 'base' });
-        addSeg(b1, b2, idx, { colorHint: 'base' });
+        if (p.triangleInequalityError) {
+          const sideLengths: Record<string, number> = p.sideLengths || {};
+          const getSide = (a: string, b: string): number | undefined =>
+            sideLengths[`${a}${b}`] ?? sideLengths[`${b}${a}`];
+          const edges = [
+            { a: b1, b: b2, len: getSide(b1, b2) ?? 6 },
+            { a: apex, b: b1, len: getSide(apex, b1) ?? 2 },
+            { a: apex, b: b2, len: getSide(apex, b2) ?? 2 },
+          ].sort((x, y) => y.len - x.len);
+          const longest = edges[0];
+          const r1Seg = edges[1];
+          const r2Seg = edges[2];
+          const maxL = Math.max(0.6, longest.len);
+          const leftPt = longest.a;
+          const rightPt = longest.b;
+          const rLeft = r1Seg.a === leftPt || r1Seg.b === leftPt ? r1Seg.len : r2Seg.len;
+          const rRight = r1Seg.a === leftPt || r1Seg.b === leftPt ? r2Seg.len : r1Seg.len;
+          const pL = ensureFreePoint(leftPt, { x: -maxL / 2, y: -1.2 }, idx);
+          const pR = ensureFreePoint(rightPt, { x: pL.x + maxL, y: pL.y }, idx);
+          const ratio = Math.max(0.6, dist(pL, pR)) / maxL;
+          addSeg(leftPt, rightPt, idx, { colorHint: 'base', lengthLabel: `${longest.len} cm` });
+          circles.push(
+            { id: `cir-${idx}-ineq-L`, center: leftPt, radius: Math.max(0.25, rLeft * ratio), radiusLabel: `${rLeft} cm`, stepIndex: idx },
+            { id: `cir-${idx}-ineq-R`, center: rightPt, radius: Math.max(0.25, rRight * ratio), radiusLabel: `${rRight} cm`, stepIndex: idx }
+          );
+          break;
+        }
+
+        if (points[apex] && (points[b1] || points[b2]) && !(points[b1] && points[b2])) {
+          // Shared apex and one leg (e.g. sharing leg AB)
+          const knownLeg = points[b1] ? b1 : b2;
+          const missingLeg = points[b1] ? b2 : b1;
+          const pApex = points[apex].pos;
+          const pLeg = points[knownLeg].pos;
+          const legVec = sub(pLeg, pApex);
+          let outN = perp(normalize(legVec));
+          const oppName = findOpp(apex, knownLeg);
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, midpoint(pApex, pLeg));
+            if (sameSide ? dot(outN, toOpp) < 0 : dot(outN, toOpp) > 0) {
+              outN = scale(outN, -1);
+            }
+          }
+          const rotSign = dot(rotate(legVec, Math.PI / 4), outN) >= 0 ? 1 : -1;
+          const theta =
+            typeof apexDeg === 'number' && apexDeg > 15 && apexDeg < 165
+              ? degToRad(apexDeg)
+              : typeof baseDeg === 'number' && baseDeg > 10 && baseDeg < 85
+              ? degToRad(180 - 2 * baseDeg)
+              : degToRad(48);
+          setDependentPoint(missingLeg, add(pApex, rotate(legVec, rotSign * theta)), idx, false);
+        } else if (!points[apex] && points[b1] && points[b2]) {
+          // Shared base b1-b2
+          const pB1 = points[b1].pos;
+          const pB2 = points[b2].pos;
+          const mid = midpoint(pB1, pB2);
+          const baseDir = normalize(sub(pB2, pB1));
+          let upDir = perp(baseDir);
+          const oppName = findOpp(b1, b2);
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, mid);
+            if (sameSide ? dot(upDir, toOpp) < 0 : dot(upDir, toOpp) > 0) {
+              upDir = scale(upDir, -1);
+            }
+          }
+          const baseLen = Math.max(0.6, dist(pB1, pB2));
+          let apexHeight = Math.max(1.8, baseLen * 0.85);
+          if (typeof apexDeg === 'number' && apexDeg > 15 && apexDeg < 165) {
+            apexHeight = (baseLen / 2) / Math.tan(degToRad(apexDeg / 2));
+          } else if (typeof baseDeg === 'number' && baseDeg > 10 && baseDeg < 85) {
+            apexHeight = (baseLen / 2) * Math.tan(degToRad(baseDeg));
+          }
+          setDependentPoint(apex, add(mid, scale(upDir, apexHeight)), idx, false);
+        } else {
+          const pB1 = ensureFreePoint(b1, { x: -2.8, y: -1.7 }, idx);
+          const pB2 = ensureFreePoint(b2, { x: 2.8, y: -1.7 }, idx);
+
+          const mid = midpoint(pB1, pB2);
+          const baseDir = normalize(sub(pB2, pB1));
+          const upDir = perp(baseDir); // points +y when b1 is left of b2
+
+          const baseLen = dist(pB1, pB2);
+          let apexHeight = Math.max(2.5, baseLen * 0.85);
+          if (typeof apexDeg === 'number' && apexDeg > 15 && apexDeg < 165) {
+            apexHeight = (baseLen / 2) / Math.tan(degToRad(apexDeg / 2));
+          } else if (typeof baseDeg === 'number' && baseDeg > 10 && baseDeg < 85) {
+            apexHeight = (baseLen / 2) * Math.tan(degToRad(baseDeg));
+          }
+          if (freePointOverrides[apex]) {
+            const h = dot(sub(freePointOverrides[apex], mid), upDir);
+            apexHeight = Math.abs(h) < 0.7 ? (h >= 0 ? 0.7 : -0.7) : h;
+          }
+          const pApex = add(mid, scale(upDir, apexHeight));
+          setDependentPoint(apex, pApex, idx, true, {
+            type: 'isosceles_apex',
+            base1: b1,
+            base2: b2,
+          });
+        }
+
+        if (!hasSegment(apex, b1)) addSeg(apex, b1, idx, { colorHint: 'base' });
+        if (!hasSegment(apex, b2)) addSeg(apex, b2, idx, { colorHint: 'base' });
+        if (!hasSegment(b1, b2)) addSeg(b1, b2, idx, { colorHint: 'base' });
 
         eqSegGroup = (eqSegGroup % 3) + 1;
         equalSegments.push(
@@ -422,15 +737,40 @@ export function evaluateGeometryScene(
 
       case 'EQUILATERAL_TRIANGLE': {
         const [v0, v1, v2] = (p.vertices as string[]) || ['A', 'B', 'C'];
-        const p1 = ensureFreePoint(v1, { x: -2.6, y: -1.5 }, idx);
-        const p2 = ensureFreePoint(v2, { x: 2.6, y: -1.5 }, idx);
-        const vec = sub(p2, p1);
-        const p0 = add(p1, rotate(vec, Math.PI / 3));
-        setDependentPoint(v0, p0, idx, false);
+        const verts = [v0, v1, v2];
+        const existing = verts.filter((v) => Boolean(points[v]));
+        const missing = verts.find((v) => !points[v]);
 
-        addSeg(v0, v1, idx, { colorHint: 'base' });
-        addSeg(v1, v2, idx, { colorHint: 'base' });
-        addSeg(v2, v0, idx, { colorHint: 'base' });
+        if (existing.length === 2 && missing) {
+          const [e1, e2] = existing;
+          const pE1 = points[e1].pos;
+          const pE2 = points[e2].pos;
+          const midE = midpoint(pE1, pE2);
+          let outN = perp(normalize(sub(pE2, pE1)));
+          const oppName =
+            (p.oppositeOf as string | undefined) ||
+            Object.keys(points).find(
+              (k) => !k.startsWith('_') && k !== e1 && k !== e2 && hasSegment(e1, k) && hasSegment(e2, k)
+            );
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, midE);
+            if (p.sameSide ? dot(outN, toOpp) < 0 : dot(outN, toOpp) > 0) {
+              outN = scale(outN, -1);
+            }
+          }
+          const sideLen = Math.max(0.6, dist(pE1, pE2));
+          setDependentPoint(missing, add(midE, scale(outN, (sideLen * Math.sqrt(3)) / 2)), idx, false);
+        } else {
+          const p1 = ensureFreePoint(v1, { x: -2.6, y: -1.5 }, idx);
+          const p2 = ensureFreePoint(v2, { x: 2.6, y: -1.5 }, idx);
+          const vec = sub(p2, p1);
+          const p0 = add(p1, rotate(vec, Math.PI / 3));
+          setDependentPoint(v0, p0, idx, false);
+        }
+
+        if (!hasSegment(v0, v1)) addSeg(v0, v1, idx, { colorHint: 'base' });
+        if (!hasSegment(v1, v2)) addSeg(v1, v2, idx, { colorHint: 'base' });
+        if (!hasSegment(v2, v0)) addSeg(v2, v0, idx, { colorHint: 'base' });
 
         eqSegGroup = (eqSegGroup % 3) + 1;
         equalSegments.push(
@@ -444,46 +784,105 @@ export function evaluateGeometryScene(
       case 'ANGLE_TRIANGLE': {
         const [v0, v1, v2] = (p.vertices as string[]) || ['A', 'B', 'C'];
         const angles: Record<string, number> = p.angles || {};
-        const p1 = ensureFreePoint(v1, { x: -3.0, y: -1.5 }, idx);
-        const p2 = ensureFreePoint(v2, { x: 3.0, y: -1.5 }, idx);
-
         const a0 = typeof angles[v0] === 'number' && angles[v0] > 5 && angles[v0] < 170 ? angles[v0] : undefined;
         const a1 = typeof angles[v1] === 'number' && angles[v1] > 5 && angles[v1] < 170 ? angles[v1] : undefined;
         const a2 = typeof angles[v2] === 'number' && angles[v2] > 5 && angles[v2] < 170 ? angles[v2] : undefined;
 
-        let deg1 = 55;
-        let deg2 = 45;
-        if (a1 !== undefined && a2 !== undefined && a1 + a2 < 175) {
-          deg1 = a1;
-          deg2 = a2;
-        } else if (a0 !== undefined && a1 !== undefined && a0 + a1 < 175) {
-          deg1 = a1;
-          deg2 = 180 - a0 - a1;
-        } else if (a0 !== undefined && a2 !== undefined && a0 + a2 < 175) {
-          deg2 = a2;
-          deg1 = 180 - a0 - a2;
-        } else if (a0 !== undefined) {
-          // Exact ∠v0 = a0 with asymmetric scalene base angles so the triangle is general (not accidentally isosceles)
-          const rem = 180 - a0;
-          deg1 = rem * 0.56;
-          deg2 = rem - deg1;
-        } else if (a1 !== undefined) {
-          deg1 = a1;
-          deg2 = Math.min(48, Math.max(15, (180 - a1) * 0.42));
-        } else if (a2 !== undefined) {
-          deg2 = a2;
-          deg1 = Math.min(54, Math.max(15, (180 - a2) * 0.45));
+        const verts = [v0, v1, v2];
+        const existing = verts.filter((v) => Boolean(points[v]));
+        const missing = verts.find((v) => !points[v]);
+
+        if (existing.length === 2 && missing) {
+          const [e1, e2] = existing;
+          const pE1 = points[e1].pos;
+          const pE2 = points[e2].pos;
+          const midE = midpoint(pE1, pE2);
+          const uBase = normalize(sub(pE2, pE1));
+          let outN = perp(uBase);
+          const oppName =
+            (p.oppositeOf as string | undefined) ||
+            Object.keys(points).find(
+              (k) => !k.startsWith('_') && k !== e1 && k !== e2 && hasSegment(e1, k) && hasSegment(e2, k)
+            );
+          if (oppName && points[oppName]) {
+            const toOpp = sub(points[oppName].pos, midE);
+            if (p.sameSide ? dot(outN, toOpp) < 0 : dot(outN, toOpp) > 0) {
+              outN = scale(outN, -1);
+            }
+          }
+          const getAng = (v: string) =>
+            typeof angles[v] === 'number' && angles[v] > 5 && angles[v] < 170 ? angles[v] : undefined;
+          const ae1 = getAng(e1);
+          const ae2 = getAng(e2);
+          const am = getAng(missing);
+          let deg1 = 55;
+          let deg2 = 45;
+          if (ae1 !== undefined && ae2 !== undefined && ae1 + ae2 < 175) {
+            deg1 = ae1;
+            deg2 = ae2;
+          } else if (am !== undefined && ae1 !== undefined && am + ae1 < 175) {
+            deg1 = ae1;
+            deg2 = 180 - am - ae1;
+          } else if (am !== undefined && ae2 !== undefined && am + ae2 < 175) {
+            deg2 = ae2;
+            deg1 = 180 - am - ae2;
+          } else if (am !== undefined) {
+            const rem = 180 - am;
+            deg1 = rem * 0.56;
+            deg2 = rem - deg1;
+          } else if (ae1 !== undefined) {
+            deg1 = ae1;
+            deg2 = Math.min(48, Math.max(15, (180 - ae1) * 0.42));
+          } else if (ae2 !== undefined) {
+            deg2 = ae2;
+            deg1 = Math.min(54, Math.max(15, (180 - ae2) * 0.45));
+          }
+          const sideSign = cross(uBase, outN) >= 0 ? 1 : -1;
+          const ray1Dir = rotate(uBase, sideSign * degToRad(deg1));
+          const ray2Dir = rotate(scale(uBase, -1), -sideSign * degToRad(deg2));
+          const hit =
+            lineIntersection(pE1, add(pE1, ray1Dir), pE2, add(pE2, ray2Dir)) ||
+            add(midE, scale(outN, dist(pE1, pE2) * 0.72));
+          setDependentPoint(missing, hit, idx, false);
+        } else {
+          const p1 = ensureFreePoint(v1, { x: -3.0, y: -1.5 }, idx);
+          const p2 = ensureFreePoint(v2, { x: 3.0, y: -1.5 }, idx);
+
+          let deg1 = 55;
+          let deg2 = 45;
+          if (a1 !== undefined && a2 !== undefined && a1 + a2 < 175) {
+            deg1 = a1;
+            deg2 = a2;
+          } else if (a0 !== undefined && a1 !== undefined && a0 + a1 < 175) {
+            deg1 = a1;
+            deg2 = 180 - a0 - a1;
+          } else if (a0 !== undefined && a2 !== undefined && a0 + a2 < 175) {
+            deg2 = a2;
+            deg1 = 180 - a0 - a2;
+          } else if (a0 !== undefined) {
+            // Exact ∠v0 = a0 with asymmetric scalene base angles so the triangle is general (not accidentally isosceles)
+            const rem = 180 - a0;
+            deg1 = rem * 0.56;
+            deg2 = rem - deg1;
+          } else if (a1 !== undefined) {
+            deg1 = a1;
+            deg2 = Math.min(48, Math.max(15, (180 - a1) * 0.42));
+          } else if (a2 !== undefined) {
+            deg2 = a2;
+            deg1 = Math.min(54, Math.max(15, (180 - a2) * 0.45));
+          }
+
+          const baseDir = normalize(sub(p2, p1));
+          const ray1Dir = rotate(baseDir, degToRad(deg1));
+          const ray2Dir = rotate(scale(baseDir, -1), -degToRad(deg2));
+          const apexPos = lineIntersection(p1, add(p1, ray1Dir), p2, add(p2, ray2Dir)) || { x: 0, y: 2.5 };
+
+          setDependentPoint(v0, apexPos, idx, false);
         }
 
-        const baseDir = normalize(sub(p2, p1));
-        const ray1Dir = rotate(baseDir, degToRad(deg1));
-        const ray2Dir = rotate(scale(baseDir, -1), -degToRad(deg2));
-        const apexPos = lineIntersection(p1, add(p1, ray1Dir), p2, add(p2, ray2Dir)) || { x: 0, y: 2.5 };
-
-        setDependentPoint(v0, apexPos, idx, false);
-        addSeg(v0, v1, idx, { colorHint: 'base' });
-        addSeg(v1, v2, idx, { colorHint: 'base' });
-        addSeg(v2, v0, idx, { colorHint: 'base' });
+        if (!hasSegment(v0, v1)) addSeg(v0, v1, idx, { colorHint: 'base' });
+        if (!hasSegment(v1, v2)) addSeg(v1, v2, idx, { colorHint: 'base' });
+        if (!hasSegment(v2, v0)) addSeg(v2, v0, idx, { colorHint: 'base' });
 
         if (a1 !== undefined) {
           eqAngGroup = (eqAngGroup % 3) + 1;
@@ -664,7 +1063,7 @@ export function evaluateGeometryScene(
 
         const pO = getPt(vertex, { x: -2.2, y: -1.4 }, idx);
         const pRef = getPt(refRay, add(pO, { x: 5.0, y: 0 }), idx);
-        if (!segments.some((s) => s.from === vertex && s.to === refRay)) {
+        if (!hasSegment(vertex, refRay) && !segments.some((s) => s.isRay && s.from === vertex && s.to === refRay)) {
           addSeg(vertex, refRay, idx, { isRay: true, colorHint: 'base' });
         }
 
@@ -680,7 +1079,8 @@ export function evaluateGeometryScene(
         }
 
         const newDir = isOpposite ? scale(refDir, -1) : rotate(refDir, sign * degToRad(degrees));
-        const pNew = add(pO, scale(newDir, 5.0));
+        const rayLen = isOpposite ? Math.max(3.2, Math.min(4.8, dist(pO, pRef) * 0.7)) : 5.0;
+        const pNew = add(pO, scale(newDir, rayLen));
         setDependentPoint(newRay, pNew, idx, false);
         addSeg(vertex, newRay, idx, { isRay: true, colorHint: isOpposite ? 'aux' : 'base' });
 
@@ -703,6 +1103,101 @@ export function evaluateGeometryScene(
             label: `${degrees}°`,
             stepIndex: idx,
           });
+        }
+        break;
+      }
+
+      case 'LINE_AND_POINT': {
+        const lineName = (p.lineName as string) || 'd';
+        const pt = p.point as string | undefined;
+        const aL = `_pt_${lineName}_L`;
+        const aR = `_pt_${lineName}_R`;
+        if (!segments.some((s) => s.isLine && s.lineName === lineName)) {
+          const anchor = ensureFreePoint(`_anchor_${lineName}`, { x: 0, y: -1.2 }, idx);
+          setDependentPoint(aL, { x: anchor.x - 4.4, y: anchor.y }, idx, false);
+          setDependentPoint(aR, { x: anchor.x + 4.4, y: anchor.y }, idx, false);
+          addSeg(aL, aR, idx, { isLine: true, lineName, colorHint: 'base' });
+        }
+        if (pt) {
+          ensureFreePoint(pt, { x: -0.6, y: 1.8 }, idx);
+        }
+        break;
+      }
+
+      case 'LINES_RELATION': {
+        const line1 = (p.line1 as string) || 'a';
+        const line2 = p.line2 as string | undefined;
+        const refLine = (p.refLine as string) || 'c';
+        const relation = (p.relation as 'perp' | 'parallel') || 'perp';
+        const slot = Number(p.slot) || 1;
+
+        if (relation === 'perp') {
+          const cB = `_pt_${refLine}_B`;
+          const cT = `_pt_${refLine}_T`;
+          if (!segments.some((s) => s.isLine && s.lineName === refLine)) {
+            setDependentPoint(cB, { x: -2.2, y: -3.0 }, idx, false);
+            setDependentPoint(cT, { x: -2.2, y: 3.0 }, idx, false);
+            addSeg(cB, cT, idx, { isLine: true, lineName: refLine, colorHint: 'base' });
+          }
+          const cX = points[cB]?.pos.x ?? -2.2;
+          const addPerpLine = (lname: string, yPos: number) => {
+            const lL = `_pt_${lname}_L`;
+            const lR = `_pt_${lname}_R`;
+            setDependentPoint(lL, { x: -4.0, y: yPos }, idx, false);
+            setDependentPoint(lR, { x: 3.8, y: yPos }, idx, false);
+            addSeg(lL, lR, idx, { isLine: true, lineName: lname, colorHint: 'parallel' });
+            const interName = `_inter_${lname}_${refLine}`;
+            setDependentPoint(interName, { x: cX, y: yPos }, idx, false);
+            rightAngles.push({
+              id: `ra-${idx}-${lname}-${refLine}`,
+              vertex: interName,
+              p1: cT,
+              p2: lR,
+              stepIndex: idx,
+            });
+          };
+          if (line2) {
+            addPerpLine(line1, 1.4);
+            addPerpLine(line2, -1.4);
+          } else {
+            addPerpLine(line1, slot === 2 ? -1.4 : 1.4);
+          }
+        } else {
+          if (line2) {
+            const drawHLine = (lname: string, yPos: number, hint: 'base' | 'parallel') => {
+              const lL = `_pt_${lname}_L`;
+              const lR = `_pt_${lname}_R`;
+              setDependentPoint(lL, { x: -4.4, y: yPos }, idx, false);
+              setDependentPoint(lR, { x: 4.4, y: yPos }, idx, false);
+              addSeg(lL, lR, idx, { isLine: true, lineName: lname, colorHint: hint });
+              return { lL, lR };
+            };
+            const s1 = drawHLine(line1, 1.8, 'parallel');
+            const sRef = drawHLine(refLine, 0.0, 'base');
+            const s2 = drawHLine(line2, -1.8, 'parallel');
+            parGroup = (parGroup % 2) + 1;
+            parallelArrows.push(
+              { id: `par-${idx}-1`, p1: s1.lL, p2: s1.lR, group: parGroup, stepIndex: idx },
+              { id: `par-${idx}-ref`, p1: sRef.lL, p2: sRef.lR, group: parGroup, stepIndex: idx },
+              { id: `par-${idx}-2`, p1: s2.lL, p2: s2.lR, group: parGroup, stepIndex: idx }
+            );
+          } else {
+            const lL = `_pt_${line1}_L`;
+            const lR = `_pt_${line1}_R`;
+            const yPos = slot === 2 ? 0.0 : -1.4;
+            setDependentPoint(lL, { x: -4.4, y: yPos }, idx, false);
+            setDependentPoint(lR, { x: 4.4, y: yPos }, idx, false);
+            addSeg(lL, lR, idx, { isLine: true, lineName: line1, colorHint: 'parallel' });
+            const refL = `_pt_${refLine}_L`;
+            const refR = `_pt_${refLine}_R`;
+            parGroup = (parGroup % 2) + 1;
+            if (points[refL] && points[refR]) {
+              parallelArrows.push(
+                { id: `par-${idx}-ref`, p1: refL, p2: refR, group: parGroup, stepIndex: idx },
+                { id: `par-${idx}-new`, p1: lL, p2: lR, group: parGroup, stepIndex: idx }
+              );
+            }
+          }
         }
         break;
       }
@@ -1365,9 +1860,12 @@ export function evaluateGeometryScene(
           setDependentPoint(foot, proj, idx, false);
           addSeg(from, foot, idx, { colorHint: 'perp' });
           // If foot falls on the extension of segment lineP1-lineP2 (e.g. obtuse triangle altitude), draw dashed extension
+          const isTargetInfiniteLine = segments.some(
+            (s) => s.isLine && ((s.from === lineP1 && s.to === lineP2) || (s.from === lineP2 && s.to === lineP1))
+          );
           const lineVec = sub(pL2, pL1);
           const lineLenSq = dot(lineVec, lineVec);
-          if (lineLenSq > EPS) {
+          if (!isTargetInfiniteLine && lineLenSq > EPS) {
             const tFoot = dot(sub(proj, pL1), lineVec) / lineLenSq;
             if (tFoot < -1e-3 && !hasSegment(lineP1, foot)) {
               addSeg(lineP1, foot, idx, { dashed: true, colorHint: 'aux' });
@@ -1623,15 +2121,15 @@ export function evaluateGeometryScene(
           );
         } else if (lineName) {
           const segDir = dist(pThrough, pTarget) > EPS ? normalize(sub(pTarget, pThrough)) : dir;
-          const end1 = `_par_${lineName}_1_${idx}`;
-          const end2 = `_par_${lineName}_2_${idx}`;
-          setDependentPoint(end1, add(pThrough, scale(segDir, -2.2)), idx, false);
-          setDependentPoint(end2, add(pTarget, scale(segDir, 2.2)), idx, false);
+          const end1 = `_pt_${lineName}_L`;
+          const end2 = `_pt_${lineName}_R`;
+          setDependentPoint(end1, add(pThrough, scale(segDir, -3.6)), idx, false);
+          setDependentPoint(end2, add(pThrough, scale(segDir, 4.4)), idx, false);
           addSeg(end1, end2, idx, { isLine: true, lineName, colorHint: 'parallel' });
           parGroup = (parGroup % 2) + 1;
           parallelArrows.push(
             { id: `par-${idx}-src`, p1: par1, p2: par2, group: parGroup, stepIndex: idx },
-            { id: `par-${idx}-dst`, p1: through, p2: pt, group: parGroup, stepIndex: idx }
+            { id: `par-${idx}-dst`, p1: end1, p2: end2, group: parGroup, stepIndex: idx }
           );
         } else if (rayName) {
           const rayTip = rayName.startsWith(through) && rayName.length > 1 ? rayName.slice(1) : undefined;
@@ -1814,7 +2312,8 @@ export function evaluateGeometryScene(
         }
 
         if (isFreeOnLine) {
-          let t = 2.4;
+          const offsets = [2.4, -2.4, 1.3, -1.3];
+          let t = offsets[(Number(p.onLineIndex) || 0) % offsets.length];
           if (freePointOverrides[pt]) {
             t = dot(sub(freePointOverrides[pt], pAnchor), lineDir);
             if (Math.abs(t) < 0.4) t = t >= 0 ? 0.6 : -0.6;

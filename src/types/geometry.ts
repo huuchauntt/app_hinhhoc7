@@ -13,6 +13,8 @@ export type CommandType =
   | 'ANGLE_DEF'
   | 'ADJACENT_SUPPLEMENTARY_ANGLES'
   | 'RAY_ANGLE'
+  | 'LINE_AND_POINT'
+  | 'LINES_RELATION'
   | 'PARALLEL_LINES'
   | 'PARALLEL_RAYS'
   | 'PARALLEL_RAY'
@@ -69,6 +71,7 @@ export interface ParseResult {
   modelUsed?: string;
   fallbackNotice?: string;
   unrecognizedClauses?: string[];
+  validationWarning?: string;
 }
 
 export type ParserMode = 'rule-based' | 'gemini';

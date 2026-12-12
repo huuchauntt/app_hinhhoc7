@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, ChevronUp, Cpu, Eraser, Loader2, Mic, Play, Sparkles, Square, Wand2, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronDown, ChevronUp, Cpu, Eraser, Loader2, Mic, Play, Sparkles, Square, Wand2, X } from 'lucide-react';
 import { ParserMode } from '../types/geometry';
 import { hasLatexSyntax, preprocessMathText } from '../engine/mathNormalizer';
 import { MATH_KEYBOARD_KEYS, QUICK_TEMPLATES, SAMPLE_PROBLEMS } from '../engine/sampleProblems';
@@ -18,6 +18,7 @@ interface ProblemInputPanelProps {
     modelUsed?: string;
     fallbackNotice?: string;
     unrecognizedClauses?: string[];
+    validationWarning?: string;
   } | null;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -631,6 +632,16 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
 
         {parseMeta && (
           <div className="text-xs text-slate-600 leading-relaxed flex flex-col gap-2">
+            {parseMeta.validationWarning && (
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>{parseMeta.validationWarning}</span>
+              </div>
+            )}
+
             {parseMeta.fallbackNotice ? (
               <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
                 {parseMeta.fallbackNotice}

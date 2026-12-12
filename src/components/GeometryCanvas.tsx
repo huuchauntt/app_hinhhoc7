@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import {
+  AlertTriangle,
   Compass,
   Eye,
   EyeOff,
@@ -1058,6 +1059,10 @@ export const GeometryCanvas = React.memo<GeometryCanvasProps>(({
     scheduleDraw();
   };
 
+  const validationWarning = steps.find(
+    (s) => typeof s.params?.validationWarning === 'string'
+  )?.params?.validationWarning as string | undefined;
+
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-white border border-slate-200 rounded-xl overflow-hidden">
       {/* Single-Row Responsive Canvas Toolbar — compact height on PC to maximize figure height */}
@@ -1297,6 +1302,18 @@ export const GeometryCanvas = React.memo<GeometryCanvasProps>(({
           style={{ touchAction: 'none' }}
           className="block w-full h-full"
         />
+
+        {validationWarning && (
+          <div
+            role="alert"
+            className="pointer-events-none absolute top-2 left-2 right-2 sm:left-3 sm:right-3 z-10 flex justify-center"
+          >
+            <div className="bg-amber-50/95 backdrop-blur-xs border border-amber-300 text-amber-950 rounded-lg px-3 py-2 shadow-xs flex items-start gap-2 max-w-xl text-xs leading-relaxed">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>{validationWarning}</span>
+            </div>
+          </div>
+        )}
 
         {/* Quiet legend & interaction guide along bottom of canvas */}
         <div className="pointer-events-none absolute bottom-1.5 sm:bottom-2 left-1.5 sm:left-2.5 right-1.5 sm:right-2.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs text-slate-600">

@@ -34,7 +34,12 @@ export default function App() {
     modelUsed?: string;
     fallbackNotice?: string;
     unrecognizedClauses?: string[];
-  } | null>({ source: 'rule-based', unrecognizedClauses: initialParsed.unrecognizedClauses });
+    validationWarning?: string;
+  } | null>({
+    source: 'rule-based',
+    unrecognizedClauses: initialParsed.unrecognizedClauses,
+    validationWarning: initialParsed.validationWarning,
+  });
 
   const [activeStepIndex, setActiveStepIndex] = useState<number>(initialParsed.steps.length);
   const [displayMode, setDisplayMode] = useState<DisplayMode>('cumulative');
@@ -160,6 +165,7 @@ export default function App() {
           modelUsed: result.modelUsed,
           fallbackNotice: result.fallbackNotice,
           unrecognizedClauses: result.unrecognizedClauses,
+          validationWarning: result.validationWarning,
         });
         // Show complete constructed figure immediately so students confirm all strokes are drawn
         setActiveStepIndex(result.steps.length);
@@ -425,6 +431,7 @@ export default function App() {
                           res &&
                           res.steps.length > 0 &&
                           !res.fallbackNotice &&
+                          !res.validationWarning &&
                           (!res.unrecognizedClauses || res.unrecognizedClauses.length === 0)
                         ) {
                           setPcTab('steps');
@@ -579,7 +586,10 @@ export default function App() {
                     onAnalyze={async (t, m) => {
                       const res = await handleAnalyze(t, m);
                       if (res && res.steps.length > 0) {
-                        if (!res.unrecognizedClauses || res.unrecognizedClauses.length === 0) {
+                        if (
+                          !res.validationWarning &&
+                          (!res.unrecognizedClauses || res.unrecognizedClauses.length === 0)
+                        ) {
                           setMobileSection('steps');
                         }
                       }
