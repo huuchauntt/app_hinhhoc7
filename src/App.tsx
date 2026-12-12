@@ -25,7 +25,7 @@ export default function App() {
   const initialParsed = useMemo(() => parseGeometryRuleBased(initialProblem), []);
 
   const [problemText, setProblemText] = useState(initialProblem);
-  const [parserMode, setParserMode] = useState<ParserMode>('rule-based');
+  const [parserMode, setParserMode] = useState<ParserMode>('hybrid');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [steps, setSteps] = useState<GeometryStep[]>(initialParsed.steps);
   const [quizzes, setQuizzes] = useState<QuizQuestion[]>(initialParsed.quizzes);

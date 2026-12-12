@@ -477,7 +477,142 @@ const group4Cases: TestCase[] = [
   },
 ];
 
-const allCases: TestCase[] = [...group1Cases, ...group2Cases, ...group3Cases, ...group4Cases];
+const group5Cases: TestCase[] = [
+  {
+    name: '[Nhóm 5 - Đường thẳng vuông góc qua điểm] Qua A, B vẽ a, b ⊥ AB và lấy M ∈ a, N ∈ b sao cho AM = BN',
+    text: 'Cho đoạn thẳng AB. Qua A vẽ đường thẳng a ⊥ AB, trên a lấy điểm M, qua B vẽ đường thẳng b ⊥ AB và lấy điểm N thuộc đường thẳng b sao cho AM = BN.',
+    requiredPoints: ['A', 'B', 'M', 'N', '_pt_a_L', '_pt_a_R', '_pt_b_L', '_pt_b_R'],
+    verify: (s) => {
+      assertPerp(s, '_pt_a_L', '_pt_a_R', 'A', 'B', 'a ⊥ AB');
+      assertPerp(s, '_pt_b_L', '_pt_b_R', 'A', 'B', 'b ⊥ AB');
+      assertCollinear(s, '_pt_a_L', 'A', '_pt_a_R', 'A ∈ a');
+      assertCollinear(s, '_pt_a_L', 'M', '_pt_a_R', 'M ∈ a');
+      assertCollinear(s, '_pt_b_L', 'B', '_pt_b_R', 'B ∈ b');
+      assertCollinear(s, '_pt_b_L', 'N', '_pt_b_R', 'N ∈ b');
+      assertApprox(dist(getPos(s, 'A'), getPos(s, 'M')), dist(getPos(s, 'B'), getPos(s, 'N')), 'AM ≈ BN');
+    },
+  },
+  {
+    name: '[Nhóm 5 - 3 đường song song & cát tuyến] Ba đường thẳng a // b // c và cát tuyến d tạo góc 50°',
+    text: 'Cho ba đường thẳng song song a, b, c. Đường thẳng d cắt a, b, c lần lượt tại A, B, C sao cho góc tạo bởi d và a bằng 50°.',
+    requiredPoints: ['A', 'B', 'C', '_pt_a_L', '_pt_a_R', '_pt_b_L', '_pt_b_R', '_pt_c_L', '_pt_c_R'],
+    verify: (s) => {
+      assertParallel(s, '_pt_a_L', '_pt_a_R', '_pt_b_L', '_pt_b_R', 'a // b');
+      assertParallel(s, '_pt_b_L', '_pt_b_R', '_pt_c_L', '_pt_c_R', 'b // c');
+      assertCollinear(s, '_pt_a_L', 'A', '_pt_a_R', 'A ∈ a');
+      assertCollinear(s, '_pt_b_L', 'B', '_pt_b_R', 'B ∈ b');
+      assertCollinear(s, '_pt_c_L', 'C', '_pt_c_R', 'C ∈ c');
+      assertCollinear(s, 'A', 'B', 'C', 'A, B, C thẳng hàng trên cát tuyến d');
+      const va = sub(getPos(s, '_pt_a_R'), getPos(s, '_pt_a_L'));
+      const vd = sub(getPos(s, 'A'), getPos(s, 'C'));
+      const cosA = Math.abs(dot(va, vd)) / (Math.hypot(va.x, va.y) * Math.hypot(vd.x, vd.y));
+      assertApprox((Math.acos(Math.min(1, cosA)) * 180) / Math.PI, 50, 'Góc tạo bởi d và a bằng 50°', 0.5);
+    },
+  },
+  {
+    name: '[Nhóm 5 - Lần lượt trên các cạnh] Trên AB, BC, CA lần lượt lấy D, E, F sao cho AD = BE = CF',
+    text: 'Cho tam giác đều ABC. Trên các cạnh AB, BC, CA lần lượt lấy các điểm D, E, F sao cho AD = BE = CF.',
+    requiredPoints: ['A', 'B', 'C', 'D', 'E', 'F'],
+    verify: (s) => {
+      assertCollinear(s, 'A', 'D', 'B', 'D ∈ AB');
+      assertCollinear(s, 'B', 'E', 'C', 'E ∈ BC');
+      assertCollinear(s, 'C', 'F', 'A', 'F ∈ CA');
+      const dAD = dist(getPos(s, 'A'), getPos(s, 'D'));
+      const dBE = dist(getPos(s, 'B'), getPos(s, 'E'));
+      const dCF = dist(getPos(s, 'C'), getPos(s, 'F'));
+      assertApprox(dAD, dBE, 'AD ≈ BE');
+      assertApprox(dBE, dCF, 'BE ≈ CF');
+    },
+  },
+  {
+    name: '[Nhóm 5 - Hai điểm khác phía trên trung trực] Lấy C, D trên trung trực d khác phía đối với AB',
+    text: 'Vẽ đường trung trực d của đoạn thẳng AB tại M. Lấy điểm C và điểm D nằm trên đường thẳng d (C, D khác M và nằm khác phía đối với AB).',
+    requiredPoints: ['A', 'B', 'M', 'C', 'D'],
+    verify: (s) => {
+      const lineD = s.segments.find((seg) => seg.isLine && seg.lineName === 'd');
+      if (!lineD) {
+        throw new Error('Thiếu đường thẳng trung trực d');
+      }
+      assertApprox(dist(getPos(s, 'A'), getPos(s, 'M')), dist(getPos(s, 'B'), getPos(s, 'M')), 'MA ≈ MB');
+      assertCollinear(s, lineD.from, 'C', lineD.to, 'C ∈ d');
+      assertCollinear(s, lineD.from, 'D', lineD.to, 'D ∈ d');
+      assertPerp(s, 'C', 'D', 'A', 'B', 'd ⊥ AB');
+      const pA = getPos(s, 'A');
+      const pB = getPos(s, 'B');
+      const pC = getPos(s, 'C');
+      const pD = getPos(s, 'D');
+      if (cross(sub(pB, pA), sub(pC, pA)) * cross(sub(pB, pA), sub(pD, pA)) >= 0) {
+        throw new Error('C và D phải nằm khác phía đối với AB');
+      }
+    },
+  },
+  {
+    name: '[Nhóm 5 - Thứ tự khoảng cách trên đường thẳng] Kẻ AH ⊥ d tại H và lấy B, C ∈ d sao cho HB < HC',
+    text: 'Cho điểm A nằm ngoài đường thẳng d, kẻ AH ⊥ d tại H. Trên đường thẳng d lấy hai điểm B và C sao cho HB < HC.',
+    requiredPoints: ['A', 'H', 'B', 'C', '_pt_d_L', '_pt_d_R'],
+    verify: (s) => {
+      assertCollinear(s, '_pt_d_L', 'H', '_pt_d_R', 'H ∈ d');
+      assertCollinear(s, '_pt_d_L', 'B', '_pt_d_R', 'B ∈ d');
+      assertCollinear(s, '_pt_d_L', 'C', '_pt_d_R', 'C ∈ d');
+      assertPerp(s, 'A', 'H', '_pt_d_L', '_pt_d_R', 'AH ⊥ d');
+      const hb = dist(getPos(s, 'H'), getPos(s, 'B'));
+      const hc = dist(getPos(s, 'H'), getPos(s, 'C'));
+      if (!(hb + 1e-2 < hc)) {
+        throw new Error(`HB (${hb.toFixed(2)}) phải nhỏ hơn HC (${hc.toFixed(2)})`);
+      }
+    },
+  },
+  {
+    name: '[Nhóm 5 - Tam giác tù & 3 đường cao không tên] Góc B tù, các đường thẳng chứa 3 đường cao cắt nhau tại trực tâm H',
+    text: 'Cho △ABC có góc B tù, các đường thẳng chứa ba đường cao cắt nhau tại trực tâm H.',
+    requiredPoints: ['A', 'B', 'C', 'H'],
+    verify: (s) => {
+      const pA = getPos(s, 'A');
+      const pB = getPos(s, 'B');
+      const pC = getPos(s, 'C');
+      if (dot(sub(pA, pB), sub(pC, pB)) >= 0) {
+        throw new Error('Góc B phải là góc tù');
+      }
+      assertPerp(s, 'A', 'H', 'B', 'C', 'AH ⊥ BC');
+      assertPerp(s, 'B', 'H', 'A', 'C', 'BH ⊥ AC');
+      assertPerp(s, 'C', 'H', 'A', 'B', 'CH ⊥ AB');
+    },
+  },
+  {
+    name: '[Nhóm 5 - Chân đường đồng quy trong ngoặc (trọng tâm)] Ba đường trung tuyến AM, BN, CP (M ∈ BC, N ∈ AC, P ∈ AB)',
+    text: 'Cho △ABC. Vẽ ba đường trung tuyến AM, BN, CP cắt nhau tại trọng tâm G (M ∈ BC, N ∈ AC, P ∈ AB).',
+    requiredPoints: ['A', 'B', 'C', 'M', 'N', 'P', 'G'],
+    verify: (s) => {
+      assertCollinear(s, 'B', 'M', 'C', 'M ∈ BC');
+      assertCollinear(s, 'A', 'N', 'C', 'N ∈ AC');
+      assertCollinear(s, 'A', 'P', 'B', 'P ∈ AB');
+      assertApprox(dist(getPos(s, 'B'), getPos(s, 'M')), dist(getPos(s, 'C'), getPos(s, 'M')), 'BM ≈ CM');
+      assertApprox(dist(getPos(s, 'A'), getPos(s, 'N')), dist(getPos(s, 'C'), getPos(s, 'N')), 'AN ≈ CN');
+      assertApprox(dist(getPos(s, 'A'), getPos(s, 'P')), dist(getPos(s, 'B'), getPos(s, 'P')), 'AP ≈ BP');
+      assertCollinear(s, 'A', 'G', 'M', 'G ∈ AM');
+      assertCollinear(s, 'B', 'G', 'N', 'G ∈ BN');
+      assertCollinear(s, 'C', 'G', 'P', 'G ∈ CP');
+    },
+  },
+  {
+    name: '[Nhóm 5 - Chân đường đồng quy trong ngoặc (trực tâm)] Ba đường cao AD, BE, CF (D ∈ BC, E ∈ AC, F ∈ AB)',
+    text: 'Cho △ABC nhọn. Kẻ ba đường cao AD, BE, CF cắt nhau tại trực tâm H (D ∈ BC, E ∈ AC, F ∈ AB).',
+    requiredPoints: ['A', 'B', 'C', 'D', 'E', 'F', 'H'],
+    verify: (s) => {
+      assertCollinear(s, 'B', 'D', 'C', 'D ∈ BC');
+      assertCollinear(s, 'A', 'E', 'C', 'E ∈ AC');
+      assertCollinear(s, 'A', 'F', 'B', 'F ∈ AB');
+      assertPerp(s, 'A', 'D', 'B', 'C', 'AD ⊥ BC');
+      assertPerp(s, 'B', 'E', 'A', 'C', 'BE ⊥ AC');
+      assertPerp(s, 'C', 'F', 'A', 'B', 'CF ⊥ AB');
+      assertCollinear(s, 'A', 'H', 'D', 'H ∈ AD');
+      assertCollinear(s, 'B', 'H', 'E', 'H ∈ BE');
+      assertCollinear(s, 'C', 'H', 'F', 'H ∈ CF');
+    },
+  },
+];
+
+const allCases: TestCase[] = [...group1Cases, ...group2Cases, ...group3Cases, ...group4Cases, ...group5Cases];
 
 let passedCount = 0;
 let failedCount = 0;

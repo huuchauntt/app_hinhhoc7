@@ -74,7 +74,7 @@ export interface ParseResult {
   validationWarning?: string;
 }
 
-export type ParserMode = 'rule-based' | 'gemini';
+export type ParserMode = 'hybrid' | 'rule-based' | 'gemini';
 export type DisplayMode = 'cumulative' | 'isolate';
 export type RightTab = 'gtkl' | 'quiz' | 'json';
 export type ViewportMode = 'pc' | 'mobile';

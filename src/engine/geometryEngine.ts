@@ -334,9 +334,19 @@ export function evaluateGeometryScene(
             ? -0.6
             : -1.1;
           const defaultY0 = isObtuse ? 0.85 : isAcute ? 2.8 : 2.6;
-          ensureFreePoint(v0, { x: defaultX0, y: defaultY0 }, idx);
-          ensureFreePoint(v1, { x: isObtuse ? -3.4 : -3.2, y: -1.6 }, idx);
-          ensureFreePoint(v2, { x: isObtuse ? 3.4 : 3.1, y: -1.6 }, idx);
+          if (isObtuse && p.obtuseAt === v1) {
+            ensureFreePoint(v0, { x: -2.9, y: 2.3 }, idx);
+            ensureFreePoint(v1, { x: -1.6, y: -1.5 }, idx);
+            ensureFreePoint(v2, { x: 3.0, y: -1.5 }, idx);
+          } else if (isObtuse && p.obtuseAt === v2) {
+            ensureFreePoint(v0, { x: 2.9, y: 2.3 }, idx);
+            ensureFreePoint(v1, { x: -3.0, y: -1.5 }, idx);
+            ensureFreePoint(v2, { x: 1.6, y: -1.5 }, idx);
+          } else {
+            ensureFreePoint(v0, { x: defaultX0, y: defaultY0 }, idx);
+            ensureFreePoint(v1, { x: isObtuse ? -3.4 : -3.2, y: -1.6 }, idx);
+            ensureFreePoint(v2, { x: isObtuse ? 3.4 : 3.1, y: -1.6 }, idx);
+          }
         }
 
         if (!hasSegment(v0, v1)) addSeg(v0, v1, idx, { colorHint: 'base', lengthLabel: sideA ? `${sideA} cm` : undefined });
@@ -1205,13 +1215,14 @@ export function evaluateGeometryScene(
       case 'PARALLEL_LINES': {
         const line1 = (p.line1 as string) || 'a';
         const line2 = (p.line2 as string) || 'b';
+        const line3 = p.line3 as string | undefined;
         const aL = `_pt_${line1}_L`;
         const aR = `_pt_${line1}_R`;
         const bL = `_pt_${line2}_L`;
         const bR = `_pt_${line2}_R`;
 
-        const anchor1 = ensureFreePoint(`_anchor_${line1}`, { x: 0, y: 1.4 }, idx);
-        const anchor2 = ensureFreePoint(`_anchor_${line2}`, { x: 0, y: -1.4 }, idx);
+        const anchor1 = ensureFreePoint(`_anchor_${line1}`, { x: 0, y: line3 ? 2.0 : 1.4 }, idx);
+        const anchor2 = ensureFreePoint(`_anchor_${line2}`, { x: 0, y: line3 ? 0.0 : -1.4 }, idx);
 
         setDependentPoint(aL, { x: anchor1.x - 4.4, y: anchor1.y }, idx, false);
         setDependentPoint(aR, { x: anchor1.x + 4.4, y: anchor1.y }, idx, false);
@@ -1226,6 +1237,16 @@ export function evaluateGeometryScene(
           { id: `par-${idx}-1`, p1: aL, p2: aR, group: parGroup, stepIndex: idx },
           { id: `par-${idx}-2`, p1: bL, p2: bR, group: parGroup, stepIndex: idx }
         );
+
+        if (line3) {
+          const cL = `_pt_${line3}_L`;
+          const cR = `_pt_${line3}_R`;
+          const anchor3 = ensureFreePoint(`_anchor_${line3}`, { x: 0, y: -2.0 }, idx);
+          setDependentPoint(cL, { x: anchor3.x - 4.4, y: anchor3.y }, idx, false);
+          setDependentPoint(cR, { x: anchor3.x + 4.4, y: anchor3.y }, idx, false);
+          addSeg(cL, cR, idx, { isLine: true, lineName: line3, colorHint: 'parallel' });
+          parallelArrows.push({ id: `par-${idx}-3`, p1: cL, p2: cR, group: parGroup, stepIndex: idx });
+        }
         break;
       }
 
@@ -1415,9 +1436,11 @@ export function evaluateGeometryScene(
       case 'TRANSVERSAL': {
         const line1 = (p.line1 as string) || 'a';
         const line2 = (p.line2 as string) || 'b';
+        const line3 = p.line3 as string | undefined;
         const transversal = (p.transversal as string) || 'c';
         const p1Name = (p.p1 as string) || 'A';
         const p2Name = (p.p2 as string) || 'B';
+        const p3Name = p.p3 as string | undefined;
 
         // Look ahead for ANGLE_MARK degree so transversal tilts to exact angle automatically!
         const angleStep = steps.find((s) => s.commandType === 'ANGLE_MARK');
@@ -1428,8 +1451,8 @@ export function evaluateGeometryScene(
         const bL = `_pt_${line2}_L`;
         const bR = `_pt_${line2}_R`;
 
-        const pA = ensureFreePoint(p1Name, { x: 0.65, y: points[aL]?.pos.y ?? 1.4 }, idx);
-        const y2 = points[bL]?.pos.y ?? -1.4;
+        const pA = ensureFreePoint(p1Name, { x: 0.65, y: points[aL]?.pos.y ?? (line3 ? 2.0 : 1.4) }, idx);
+        const y2 = points[bL]?.pos.y ?? (line3 ? 0.0 : -1.4);
         const dy = pA.y - y2;
         const rad = degToRad(Math.max(20, Math.min(160, degrees)));
         const dx = Math.abs(dy) / Math.tan(rad);
@@ -1453,11 +1476,30 @@ export function evaluateGeometryScene(
           );
         }
 
+        let botAnchor = pB;
+        if (line3 && p3Name) {
+          const cL = `_pt_${line3}_L`;
+          const cR = `_pt_${line3}_R`;
+          const y3 = points[cL]?.pos.y ?? (pB.y - 2.0);
+          const dyAB = pB.y - pA.y;
+          const t3 = Math.abs(dyAB) > EPS ? (y3 - pA.y) / dyAB : 2.0;
+          const posC = { x: pA.x + t3 * (pB.x - pA.x), y: y3 };
+          setDependentPoint(p3Name, posC, idx, false);
+          const hadC = segments.some((s) => s.from === cL && s.to === cR);
+          setDependentPoint(cL, { x: posC.x - 4.4, y: posC.y }, points[cL]?.stepIndex ?? idx, false);
+          setDependentPoint(cR, { x: posC.x + 4.4, y: posC.y }, points[cR]?.stepIndex ?? idx, false);
+          if (!hadC) {
+            addSeg(cL, cR, idx, { isLine: true, lineName: line3, colorHint: 'parallel' });
+            parallelArrows.push({ id: `par-${idx}-t3`, p1: cL, p2: cR, group: parGroup, stepIndex: idx });
+          }
+          botAnchor = posC;
+        }
+
         const transDir = normalize(sub(pA, pB));
         const cTop = `_pt_${transversal}_T`;
         const cBot = `_pt_${transversal}_B`;
-        setDependentPoint(cTop, add(pA, scale(transDir, 2.1)), idx, false);
-        setDependentPoint(cBot, add(pB, scale(transDir, -2.1)), idx, false);
+        setDependentPoint(cTop, add(pA, scale(transDir, 2.0)), idx, false);
+        setDependentPoint(cBot, add(botAnchor, scale(transDir, -2.0)), idx, false);
 
         addSeg(cBot, cTop, idx, { isLine: true, lineName: transversal, colorHint: 'base' });
         break;
@@ -1580,19 +1622,14 @@ export function evaluateGeometryScene(
       case 'PARALLEL_TRANSVERSAL': {
         const line1 = (p.line1 as string) || 'a';
         const line2 = (p.line2 as string) || 'b';
+        const line3 = p.line3 as string | undefined;
         const transversal = (p.transversal as string) || 'c';
         const p1Name = (p.p1 as string) || 'A';
         const p2Name = (p.p2 as string) || 'B';
+        const p3Name = p.p3 as string | undefined;
         const degrees = Number(p.degrees) || 65;
         const angleLabel = (p.angleLabel as string) || 'Â₁';
         const partnerLabel = (p.partnerLabel as string) || 'B̂₁';
-
-        const pA = ensureFreePoint(p1Name, { x: 0.65, y: 1.4 }, idx);
-        const dirH = { x: 1, y: 0 };
-        const rad = degToRad(degrees);
-        const transDir = { x: -Math.cos(rad), y: -Math.sin(rad) };
-        const defaultB = add(pA, scale(transDir, 3.2));
-        const pB = ensureFreePoint(p2Name, defaultB, idx);
 
         const aL = `_pt_${line1}_L`;
         const aR = `_pt_${line1}_R`;
@@ -1601,24 +1638,54 @@ export function evaluateGeometryScene(
         const cTop = `_pt_${transversal}_T`;
         const cBot = `_pt_${transversal}_B`;
 
-        setDependentPoint(aL, add(pA, scale(dirH, -4.4)), idx, false);
-        setDependentPoint(aR, add(pA, scale(dirH, 4.4)), idx, false);
-        setDependentPoint(bL, add(pB, scale(dirH, -4.4)), idx, false);
-        setDependentPoint(bR, add(pB, scale(dirH, 4.4)), idx, false);
+        const pA = ensureFreePoint(p1Name, { x: line3 ? 1.1 : 0.65, y: points[aL]?.pos.y ?? (line3 ? 2.0 : 1.4) }, idx);
+        const dirH = { x: 1, y: 0 };
+        const rad = degToRad(degrees);
+        const transDir = { x: -Math.cos(rad), y: -Math.sin(rad) };
+        const y2 = points[bL]?.pos.y ?? (line3 ? 0.0 : -1.4);
+        const t2 = Math.abs(transDir.y) > EPS ? (y2 - pA.y) / transDir.y : 3.2;
+        const defaultB = add(pA, scale(transDir, t2));
+        const pB = ensureFreePoint(p2Name, defaultB, idx);
+
+        const hadAB = segments.some((s) => s.from === aL && s.to === aR);
+        setDependentPoint(aL, add({ x: pA.x, y: pA.y }, scale(dirH, -4.4)), points[aL]?.stepIndex ?? idx, false);
+        setDependentPoint(aR, add({ x: pA.x, y: pA.y }, scale(dirH, 4.4)), points[aR]?.stepIndex ?? idx, false);
+        setDependentPoint(bL, add({ x: pB.x, y: pB.y }, scale(dirH, -4.4)), points[bL]?.stepIndex ?? idx, false);
+        setDependentPoint(bR, add({ x: pB.x, y: pB.y }, scale(dirH, 4.4)), points[bR]?.stepIndex ?? idx, false);
+
+        if (!hadAB) {
+          addSeg(aL, aR, idx, { isLine: true, lineName: line1, colorHint: 'parallel' });
+          addSeg(bL, bR, idx, { isLine: true, lineName: line2, colorHint: 'parallel' });
+          parGroup = (parGroup % 2) + 1;
+          parallelArrows.push(
+            { id: `par-${idx}-1`, p1: aL, p2: aR, group: parGroup, stepIndex: idx },
+            { id: `par-${idx}-2`, p1: bL, p2: bR, group: parGroup, stepIndex: idx }
+          );
+        }
+
+        let botAnchor = pB;
+        if (line3 && p3Name) {
+          const l3L = `_pt_${line3}_L`;
+          const l3R = `_pt_${line3}_R`;
+          const y3 = points[l3L]?.pos.y ?? (pB.y - 2.0);
+          const dyAB = pB.y - pA.y;
+          const t3 = Math.abs(dyAB) > EPS ? (y3 - pA.y) / dyAB : 2.0;
+          const posC = { x: pA.x + t3 * (pB.x - pA.x), y: y3 };
+          setDependentPoint(p3Name, posC, idx, false);
+          const hadC = segments.some((s) => s.from === l3L && s.to === l3R);
+          setDependentPoint(l3L, add(posC, scale(dirH, -4.4)), points[l3L]?.stepIndex ?? idx, false);
+          setDependentPoint(l3R, add(posC, scale(dirH, 4.4)), points[l3R]?.stepIndex ?? idx, false);
+          if (!hadC) {
+            addSeg(l3L, l3R, idx, { isLine: true, lineName: line3, colorHint: 'parallel' });
+            parallelArrows.push({ id: `par-${idx}-3`, p1: l3L, p2: l3R, group: parGroup, stepIndex: idx });
+          }
+          botAnchor = posC;
+        }
 
         const actualTransDir = normalize(sub(pA, pB));
-        setDependentPoint(cTop, add(pA, scale(actualTransDir, 2.2)), idx, false);
-        setDependentPoint(cBot, add(pB, scale(actualTransDir, -2.2)), idx, false);
-
-        addSeg(aL, aR, idx, { isLine: true, lineName: line1, colorHint: 'parallel' });
-        addSeg(bL, bR, idx, { isLine: true, lineName: line2, colorHint: 'parallel' });
+        setDependentPoint(cTop, add(pA, scale(actualTransDir, 2.0)), idx, false);
+        setDependentPoint(cBot, add(botAnchor, scale(actualTransDir, -2.0)), idx, false);
         addSeg(cBot, cTop, idx, { isLine: true, lineName: transversal, colorHint: 'base' });
-
-        parGroup = (parGroup % 2) + 1;
-        parallelArrows.push(
-          { id: `par-${idx}-1`, p1: aL, p2: aR, group: parGroup, stepIndex: idx },
-          { id: `par-${idx}-2`, p1: bL, p2: bR, group: parGroup, stepIndex: idx }
-        );
 
         eqAngGroup = (eqAngGroup % 2) + 1;
         equalAngles.push(
@@ -1789,11 +1856,18 @@ export function evaluateGeometryScene(
         const foot2 = p.foot2 as string | undefined;
         const cut2P1 = p.cut2P1 as string | undefined;
         const cut2P2 = p.cut2P2 as string | undefined;
+        const lineName = p.lineName as string | undefined;
+        const placeFromOnLine = Boolean(p.placeFromOnLine);
         const foot = rawFoot === from ? `_perp_${idx}` : rawFoot;
 
-        const pFrom = getPt(from, { x: 0, y: 2 }, idx);
         const pL1 = getPt(lineP1, { x: -2.5, y: -1.5 }, idx);
         const pL2 = getPt(lineP2, { x: 2.5, y: -1.5 }, idx);
+        if (placeFromOnLine && !points[from]) {
+          const lineMid = midpoint(pL1, pL2);
+          const lineDir = normalize(sub(pL2, pL1));
+          setDependentPoint(from, add(lineMid, scale(lineDir, -0.7)), idx, false);
+        }
+        const pFrom = getPt(from, { x: 0, y: 2 }, idx);
 
         const proj = projectPointOnLine(pFrom, pL1, pL2);
         const isAtLinePoint = from === lineP1 || from === lineP2 || dist(pFrom, proj) < 1e-3;
@@ -1812,7 +1886,14 @@ export function evaluateGeometryScene(
             }
           }
 
-          if (hit2Pos && foot2) {
+          if (lineName) {
+            const lDir = dist(pFrom, targetPos) > EPS ? normalize(sub(targetPos, pFrom)) : perpDir;
+            const lEnd1 = `_pt_${lineName}_L`;
+            const lEnd2 = `_pt_${lineName}_R`;
+            setDependentPoint(lEnd1, add(pFrom, scale(lDir, -2.5)), idx, false);
+            setDependentPoint(lEnd2, add(targetPos, scale(lDir, 2.2)), idx, false);
+            addSeg(lEnd1, lEnd2, idx, { isLine: true, lineName, colorHint: 'perp' });
+          } else if (hit2Pos && foot2) {
             const ptsAlong = [
               { name: from, t: dot(sub(pFrom, pFrom), perpDir) },
               { name: foot, t: dot(sub(targetPos, pFrom), perpDir) },
@@ -1824,7 +1905,7 @@ export function evaluateGeometryScene(
           }
 
           if (isAtLinePoint) {
-            const refEnd = from === lineP1 ? lineP2 : lineP1;
+            const refEnd = from === lineP1 ? lineP2 : dist(pFrom, pL1) > dist(pFrom, pL2) ? lineP1 : lineP2;
             rightAngles.push({
               id: `ra-${idx}-${from}`,
               vertex: from,
@@ -1840,6 +1921,51 @@ export function evaluateGeometryScene(
               id: `ra-${idx}-${projName}`,
               vertex: projName,
               p1: dist(pFrom, proj) > 1e-2 ? from : foot,
+              p2: refEnd,
+              stepIndex: idx,
+            });
+          }
+        } else if (lineName) {
+          const basePos = isAtLinePoint ? pFrom : proj;
+          const uLine = isAtLinePoint ? perpDir : normalize(sub(pFrom, proj));
+          const lEnd1 = `_pt_${lineName}_L`;
+          const lEnd2 = `_pt_${lineName}_R`;
+          if (isAtLinePoint) {
+            setDependentPoint(lEnd1, add(basePos, scale(uLine, -3.4)), idx, false);
+            setDependentPoint(lEnd2, add(basePos, scale(uLine, 3.4)), idx, false);
+            setDependentPoint(foot, add(basePos, scale(uLine, 3.0)), idx, false);
+            addSeg(lEnd1, lEnd2, idx, { isLine: true, lineName, colorHint: 'perp' });
+            const refEnd = from === lineP1 ? lineP2 : from === lineP2 ? lineP1 : dist(basePos, pL1) > dist(basePos, pL2) ? lineP1 : lineP2;
+            rightAngles.push({
+              id: `ra-${idx}-${from}`,
+              vertex: from,
+              p1: lEnd2,
+              p2: refEnd,
+              stepIndex: idx,
+            });
+          } else {
+            setDependentPoint(foot, proj, idx, false);
+            setDependentPoint(lEnd1, add(proj, scale(uLine, -2.2)), idx, false);
+            setDependentPoint(lEnd2, add(pFrom, scale(uLine, 2.2)), idx, false);
+            addSeg(lEnd1, lEnd2, idx, { isLine: true, lineName, colorHint: 'perp' });
+            const isTargetInfiniteLine = segments.some(
+              (s) => s.isLine && ((s.from === lineP1 && s.to === lineP2) || (s.from === lineP2 && s.to === lineP1))
+            );
+            const lineVec = sub(pL2, pL1);
+            const lineLenSq = dot(lineVec, lineVec);
+            if (!isTargetInfiniteLine && lineLenSq > EPS) {
+              const tFoot = dot(sub(proj, pL1), lineVec) / lineLenSq;
+              if (tFoot < -1e-3 && !hasSegment(lineP1, foot)) {
+                addSeg(lineP1, foot, idx, { dashed: true, colorHint: 'aux' });
+              } else if (tFoot > 1 + 1e-3 && !hasSegment(lineP2, foot)) {
+                addSeg(lineP2, foot, idx, { dashed: true, colorHint: 'aux' });
+              }
+            }
+            const refEnd = dist(proj, pL1) > dist(proj, pL2) ? lineP1 : lineP2;
+            rightAngles.push({
+              id: `ra-${idx}-${foot}`,
+              vertex: foot,
+              p1: from,
               p2: refEnd,
               stepIndex: idx,
             });
@@ -2201,6 +2327,12 @@ export function evaluateGeometryScene(
         };
         ensureExtensionToHit(l1a, l1b, p1a, p1b);
         ensureExtensionToHit(l2a, l2b, p2a, p2b);
+        const l3a = p.line3P1 as string | undefined;
+        const l3b = p.line3P2 as string | undefined;
+        if (l3a && l3b && points[l3a] && points[l3b]) {
+          if (!hasExistingLineOrRay(l3a, l3b)) addSeg(l3a, l3b, idx, { colorHint: 'aux' });
+          ensureExtensionToHit(l3a, l3b, points[l3a].pos, points[l3b].pos);
+        }
         break;
       }
 
@@ -2312,8 +2444,16 @@ export function evaluateGeometryScene(
         }
 
         if (isFreeOnLine) {
+          const distanceOrder = p.distanceOrder as 'shorter' | 'longer' | undefined;
+          const sideHint = p.sideHint as 'positive' | 'negative' | undefined;
           const offsets = [2.4, -2.4, 1.3, -1.3];
           let t = offsets[(Number(p.onLineIndex) || 0) % offsets.length];
+          if (distanceOrder) {
+            const baseDist = distanceOrder === 'shorter' ? 1.5 : 3.2;
+            t = sideHint === 'negative' ? -baseDist : baseDist;
+          } else if (sideHint) {
+            t = sideHint === 'positive' ? 2.2 : -2.0;
+          }
           if (freePointOverrides[pt]) {
             t = dot(sub(freePointOverrides[pt], pAnchor), lineDir);
             if (Math.abs(t) < 0.4) t = t >= 0 ? 0.6 : -0.6;

@@ -2,14 +2,25 @@ import { ParseResult, ParserMode } from '../types/geometry';
 import { normalizeMathText } from './mathNormalizer';
 import { buildQuizzesFromSteps, parseGeometryRuleBased } from './ruleParser';
 
-export async function parseGeometryProblem(rawText: string, mode: ParserMode): Promise<ParseResult> {
+export async function parseGeometryProblem(rawText: string, mode: ParserMode = 'hybrid'): Promise<ParseResult> {
   const normalizedText = normalizeMathText(rawText);
 
   if (mode === 'rule-based') {
     return parseGeometryRuleBased(normalizedText);
   }
 
-  // Online Gemini AI mode via server-side proxy /api/parse-geometry
+  let precomputedRuleResult: ParseResult | null = null;
+  if (mode === 'hybrid') {
+    precomputedRuleResult = parseGeometryRuleBased(normalizedText);
+    const hasUnrecognized =
+      Array.isArray(precomputedRuleResult.unrecognizedClauses) &&
+      precomputedRuleResult.unrecognizedClauses.length > 0;
+    if (!hasUnrecognized && precomputedRuleResult.steps.length > 0) {
+      return precomputedRuleResult;
+    }
+  }
+
+  // Online Gemini AI mode (explicit 'gemini' or 'hybrid' fallback when rule-based has unrecognized clauses)
   const controller = new AbortController();
   const timeoutId = globalThis.setTimeout(() => controller.abort(), 20000);
   try {
@@ -31,10 +42,10 @@ export async function parseGeometryProblem(rawText: string, mode: ParserMode): P
           ? 'Môi trường xem trước tĩnh chưa bật máy chủ API'
           : `Máy chủ tạm thời gián đoạn (HTTP ${response.status})`
         : data?.error || `Máy chủ trả về mã lỗi ${response.status}`;
-      const fallback = parseGeometryRuleBased(normalizedText);
+      const fallback = precomputedRuleResult ?? parseGeometryRuleBased(normalizedText);
       return {
         ...fallback,
-        fallbackNotice: `Gemini AI tạm thời chưa phản hồi (${reason}). Đã tự động phân tích và dựng hình bằng bộ Rule-based nội bộ.`,
+        fallbackNotice: `Gemini AI tạm thời chưa phản hồi (${reason}). Đã tự động dùng bộ phân tích nội bộ cho các mệnh đề nhận diện được.`,
       };
     }
 
@@ -79,12 +90,12 @@ export async function parseGeometryProblem(rawText: string, mode: ParserMode): P
   } catch (err: any) {
     globalThis.clearTimeout(timeoutId);
     const isTimeout = err?.name === 'AbortError';
-    const fallback = parseGeometryRuleBased(normalizedText);
+    const fallback = precomputedRuleResult ?? parseGeometryRuleBased(normalizedText);
     return {
       ...fallback,
       fallbackNotice: `Gemini AI tạm thời chưa phản hồi (${
         isTimeout ? 'Hết thời gian chờ phản hồi từ Google AI' : err?.message || 'Lỗi kết nối'
-      }). Đã tự động phân tích và dựng hình bằng bộ Rule-based nội bộ.`,
+      }). Đã tự động dùng bộ phân tích nội bộ cho các mệnh đề nhận diện được.`,
     };
   }
 }

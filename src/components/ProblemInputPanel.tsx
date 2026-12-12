@@ -567,7 +567,23 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
       <div className="pt-2 border-t border-slate-100 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-medium text-slate-600 whitespace-nowrap">Cách phân tích</span>
-          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 max-w-full">
+          <div className="inline-flex flex-wrap items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 max-w-full">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onParserModeChange('hybrid');
+              }}
+              title="Tự động dùng bộ phân tích nhanh và chỉ gọi AI khi gặp câu khó"
+              className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                parserMode === 'hybrid'
+                  ? 'bg-white text-sky-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5 shrink-0" />
+              Tự động
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -581,7 +597,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
               }`}
             >
               <Cpu className="w-3.5 h-3.5 shrink-0" />
-              Nhanh (Offline)
+              Nhanh
             </button>
             <button
               type="button"
@@ -596,7 +612,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              AI Thông minh
+              AI
             </button>
           </div>
         </div>
@@ -614,7 +630,11 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
           {isAnalyzing ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              {parserMode === 'gemini' ? 'Đang đọc đề với AI...' : 'Đang phân tích đề...'}
+              {parserMode === 'gemini'
+                ? 'Đang đọc đề với AI...'
+                : parserMode === 'hybrid'
+                ? 'Đang phân tích thông minh...'
+                : 'Đang phân tích đề...'}
             </>
           ) : (
             <>
@@ -664,30 +684,39 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
             )}
 
             {parseMeta.unrecognizedClauses && parseMeta.unrecognizedClauses.length > 0 && (
-              <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 space-y-1.5">
-                <p className="font-semibold text-slate-800">
-                  Bộ phân tích nhanh chưa nhận diện được {parseMeta.unrecognizedClauses.length} mệnh đề:
-                </p>
-                <ul className="list-disc pl-4 space-y-0.5 text-xs text-slate-700">
-                  {parseMeta.unrecognizedClauses.slice(0, 3).map((clause, i) => (
-                    <li key={i} className="break-words">
-                      “{clause}”
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  disabled={isAnalyzing}
-                  onClick={() => {
-                    soundEngine.playStep();
-                    onParserModeChange('gemini');
-                    onAnalyze(undefined, 'gemini');
-                  }}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50"
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  Thử phân tích đầy đủ bằng AI Thông minh
-                </button>
+              <div
+                role="status"
+                className="px-3 py-2.5 rounded-lg bg-amber-50/90 border border-amber-200 text-amber-950 space-y-1.5"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-semibold text-amber-950 break-words">
+                      Hệ thống chưa hiểu cụm:{' '}
+                      <span className="font-normal">
+                        [{parseMeta.unrecognizedClauses.map((c) => `“${c}”`).join('; ')}]
+                      </span>
+                    </p>
+                    <p className="text-xs text-amber-900">
+                      Thầy/em thử tách thành câu đơn ngắn hơn hoặc bật chế độ AI để nhận diện đầy đủ.
+                    </p>
+                  </div>
+                </div>
+                {parserMode !== 'gemini' && (
+                  <button
+                    type="button"
+                    disabled={isAnalyzing}
+                    onClick={() => {
+                      soundEngine.playStep();
+                      onParserModeChange('gemini');
+                      onAnalyze(undefined, 'gemini');
+                    }}
+                    className="inline-flex items-center gap-1.5 min-h-[36px] pl-6 text-xs font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    Bật chế độ AI & Phân tích lại
+                  </button>
+                )}
               </div>
             )}
           </div>
