@@ -183,6 +183,7 @@ export function evaluateGeometryScene(
       case 'TRIANGLE': {
         const [v0, v1, v2] = (p.vertices as string[]) || ['A', 'B', 'C'];
         const isAcute = p.kind === 'acute';
+        const isObtuse = p.kind === 'obtuse';
         const sideLengths: Record<string, number> = p.sideLengths || {};
 
         const getSide = (a: string, b: string): number | undefined =>
@@ -209,10 +210,21 @@ export function evaluateGeometryScene(
           const isPair = (pair: [string, string], a: string, b: string) =>
             (pair[0] === a && pair[1] === b) || (pair[0] === b && pair[1] === a);
           const wantRightShorter = Boolean(order && isPair(order.shorter, v0, v2) && isPair(order.longer, v0, v1));
-          const defaultX0 = wantRightShorter ? (isAcute ? 0.8 : 1.1) : isAcute ? -0.6 : -1.1;
-          ensureFreePoint(v0, { x: defaultX0, y: isAcute ? 2.8 : 2.6 }, idx);
-          ensureFreePoint(v1, { x: -3.2, y: -1.6 }, idx);
-          ensureFreePoint(v2, { x: 3.1, y: -1.6 }, idx);
+          const defaultX0 = isObtuse
+            ? wantRightShorter
+              ? 0.45
+              : -0.45
+            : wantRightShorter
+            ? isAcute
+              ? 0.8
+              : 1.1
+            : isAcute
+            ? -0.6
+            : -1.1;
+          const defaultY0 = isObtuse ? 0.85 : isAcute ? 2.8 : 2.6;
+          ensureFreePoint(v0, { x: defaultX0, y: defaultY0 }, idx);
+          ensureFreePoint(v1, { x: isObtuse ? -3.4 : -3.2, y: -1.6 }, idx);
+          ensureFreePoint(v2, { x: isObtuse ? 3.4 : 3.1, y: -1.6 }, idx);
         }
 
         addSeg(v0, v1, idx, { colorHint: 'base', lengthLabel: sideA ? `${sideA} cm` : undefined });
@@ -567,6 +579,63 @@ export function evaluateGeometryScene(
             vertex,
             p1: ray1,
             p2: ray2,
+            group: eqAngGroup,
+            label: `${degrees}°`,
+            stepIndex: idx,
+          });
+        }
+        break;
+      }
+
+      case 'RAY_ANGLE': {
+        const vertex = (p.vertex as string) || 'O';
+        const refRay = (p.refRay as string) || 'x';
+        const newRay = (p.newRay as string) || 'z';
+        const betweenRay = p.betweenRay as string | undefined;
+        const sameSideAs = p.sameSideAs as string | undefined;
+        const oppositeSideAs = p.oppositeSideAs as string | undefined;
+        const isOpposite = Boolean(p.isOpposite) || Number(p.degrees) === 180;
+        const degrees = isOpposite ? 180 : Math.max(5, Math.min(179, Number(p.degrees) || 45));
+        const exactLabel = p.exactLabel !== false;
+        const isRight = Boolean(p.isRight) || (!isOpposite && exactLabel && Math.abs(degrees - 90) < 1e-3);
+
+        const pO = getPt(vertex, { x: -2.2, y: -1.4 }, idx);
+        const pRef = getPt(refRay, add(pO, { x: 5.0, y: 0 }), idx);
+        if (!segments.some((s) => s.from === vertex && s.to === refRay)) {
+          addSeg(vertex, refRay, idx, { isRay: true, colorHint: 'base' });
+        }
+
+        const refDir = normalize(sub(pRef, pO));
+        let sign = 1;
+        const sideRefName = betweenRay || sameSideAs;
+        if (sideRefName && points[sideRefName]) {
+          const sideDir = normalize(sub(points[sideRefName].pos, pO));
+          sign = cross(refDir, sideDir) >= 0 ? 1 : -1;
+        } else if (oppositeSideAs && points[oppositeSideAs]) {
+          const oppDir = normalize(sub(points[oppositeSideAs].pos, pO));
+          sign = cross(refDir, oppDir) >= 0 ? -1 : 1;
+        }
+
+        const newDir = isOpposite ? scale(refDir, -1) : rotate(refDir, sign * degToRad(degrees));
+        const pNew = add(pO, scale(newDir, 5.0));
+        setDependentPoint(newRay, pNew, idx, false);
+        addSeg(vertex, newRay, idx, { isRay: true, colorHint: isOpposite ? 'aux' : 'base' });
+
+        if (isRight) {
+          rightAngles.push({
+            id: `ra-${idx}-${vertex}-${newRay}`,
+            vertex,
+            p1: refRay,
+            p2: newRay,
+            stepIndex: idx,
+          });
+        } else if (!isOpposite && exactLabel) {
+          eqAngGroup = (eqAngGroup % 3) + 1;
+          equalAngles.push({
+            id: `ang-${idx}-${vertex}-${newRay}`,
+            vertex,
+            p1: refRay,
+            p2: newRay,
             group: eqAngGroup,
             label: `${degrees}°`,
             stepIndex: idx,
@@ -1153,12 +1222,16 @@ export function evaluateGeometryScene(
       }
 
       case 'PERPENDICULAR': {
-        const foot = (p.foot as string) || 'H';
+        const rawFoot = (p.foot as string) || 'H';
         const from = (p.from as string) || 'A';
         const lineP1 = (p.lineP1 as string) || 'B';
         const lineP2 = (p.lineP2 as string) || 'C';
         const cutP1 = p.cutP1 as string | undefined;
         const cutP2 = p.cutP2 as string | undefined;
+        const foot2 = p.foot2 as string | undefined;
+        const cut2P1 = p.cut2P1 as string | undefined;
+        const cut2P2 = p.cut2P2 as string | undefined;
+        const foot = rawFoot === from ? `_perp_${idx}` : rawFoot;
 
         const pFrom = getPt(from, { x: 0, y: 2 }, idx);
         const pL1 = getPt(lineP1, { x: -2.5, y: -1.5 }, idx);
@@ -1172,7 +1245,26 @@ export function evaluateGeometryScene(
           const hit = lineIntersection(pFrom, add(pFrom, perpDir), points[cutP1].pos, points[cutP2].pos);
           const targetPos = hit || (isAtLinePoint ? add(pFrom, scale(perpDir, 3.2)) : proj);
           setDependentPoint(foot, targetPos, idx, false);
-          addSeg(from, foot, idx, { colorHint: 'perp' });
+
+          let hit2Pos: Vec2 | null = null;
+          if (foot2 && cut2P1 && cut2P2 && points[cut2P1] && points[cut2P2]) {
+            hit2Pos = lineIntersection(pFrom, add(pFrom, perpDir), points[cut2P1].pos, points[cut2P2].pos);
+            if (hit2Pos) {
+              setDependentPoint(foot2, hit2Pos, idx, false);
+            }
+          }
+
+          if (hit2Pos && foot2) {
+            const ptsAlong = [
+              { name: from, t: dot(sub(pFrom, pFrom), perpDir) },
+              { name: foot, t: dot(sub(targetPos, pFrom), perpDir) },
+              { name: foot2, t: dot(sub(hit2Pos, pFrom), perpDir) },
+            ].sort((a, b) => a.t - b.t);
+            addSeg(ptsAlong[0].name, ptsAlong[2].name, idx, { colorHint: 'perp' });
+          } else {
+            addSeg(from, foot, idx, { colorHint: 'perp' });
+          }
+
           if (isAtLinePoint) {
             const refEnd = from === lineP1 ? lineP2 : lineP1;
             rightAngles.push({
@@ -1189,7 +1281,7 @@ export function evaluateGeometryScene(
             rightAngles.push({
               id: `ra-${idx}-${projName}`,
               vertex: projName,
-              p1: from,
+              p1: dist(pFrom, proj) > 1e-2 ? from : foot,
               p2: refEnd,
               stepIndex: idx,
             });
@@ -1244,12 +1336,29 @@ export function evaluateGeometryScene(
         const dir = normalize(sub(b, a));
         const normal = perp(dir);
 
+        let span = 3.2;
+        const hitsToPlace: { ptName: string; pos: Vec2 }[] = [];
+        if (p.intersectPoint && p.cutP1 && p.cutP2 && points[p.cutP1] && points[p.cutP2]) {
+          const hit = lineIntersection(mid, add(mid, normal), points[p.cutP1].pos, points[p.cutP2].pos);
+          if (hit) {
+            hitsToPlace.push({ ptName: p.intersectPoint, pos: hit });
+            span = Math.max(span, dist(mid, hit) + 1.2);
+          }
+        }
+        if (p.intersectPoint2 && p.cut2P1 && p.cut2P2 && points[p.cut2P1] && points[p.cut2P2]) {
+          const hit2 = lineIntersection(mid, add(mid, normal), points[p.cut2P1].pos, points[p.cut2P2].pos);
+          if (hit2) {
+            hitsToPlace.push({ ptName: p.intersectPoint2, pos: hit2 });
+            span = Math.max(span, dist(mid, hit2) + 1.2);
+          }
+        }
+
         const midName = `_mid_${lineName}_${idx}`;
         const end1Name = `_pb_${lineName}_1_${idx}`;
         const end2Name = `_pb_${lineName}_2_${idx}`;
         setDependentPoint(midName, mid, idx, false);
-        setDependentPoint(end1Name, add(mid, scale(normal, 3.2)), idx, false);
-        setDependentPoint(end2Name, add(mid, scale(normal, -3.2)), idx, false);
+        setDependentPoint(end1Name, add(mid, scale(normal, span)), idx, false);
+        setDependentPoint(end2Name, add(mid, scale(normal, -span)), idx, false);
 
         if (!hasSegment(p1Name, p2Name)) {
           addSeg(p1Name, p2Name, idx, { colorHint: 'base' });
@@ -1270,16 +1379,8 @@ export function evaluateGeometryScene(
           { id: `eqs-${idx}-pb2`, p1: midName, p2: p2Name, group: eqSegGroup, stepIndex: idx }
         );
 
-        if (p.intersectPoint && p.cutP1 && p.cutP2 && points[p.cutP1] && points[p.cutP2]) {
-          const hit = lineIntersection(
-            points[end1Name].pos,
-            points[end2Name].pos,
-            points[p.cutP1].pos,
-            points[p.cutP2].pos
-          );
-          if (hit) {
-            setDependentPoint(p.intersectPoint, hit, idx, false);
-          }
+        for (const h of hitsToPlace) {
+          setDependentPoint(h.ptName, h.pos, idx, false);
         }
         break;
       }
@@ -1520,6 +1621,7 @@ export function evaluateGeometryScene(
         const pt = (p.point as string) || 'E';
         const start = (p.start as string) || 'B';
         const end = (p.end as string) || 'C';
+        const mult = Number(p.mult) || 1;
 
         const pStart = getPt(start, { x: -2, y: -1 }, idx);
         const pEnd = getPt(end, { x: 2, y: -1 }, idx);
@@ -1527,19 +1629,20 @@ export function evaluateGeometryScene(
 
         let d = Number(p.lengthCm) || 2;
         if (p.equalP1 && p.equalP2 && points[p.equalP1] && points[p.equalP2]) {
-          d = dist(points[p.equalP1].pos, points[p.equalP2].pos);
+          d = dist(points[p.equalP1].pos, points[p.equalP2].pos) * mult;
         }
 
         const pNew = add(pStart, scale(dir, d));
         setDependentPoint(pt, pNew, idx, false);
 
-        // If the point lies beyond segment start-end along ray start->end, extend with dashed line so it never floats
+        const isRayStartEnd = segments.some((s) => s.isRay && s.from === start && s.to === end);
+        // If the point lies beyond segment start-end along ray start->end (and not already an infinite ray), extend with dashed line
         const segLen = dist(pStart, pEnd);
-        if (d > segLen + 1e-3 && !hasSegment(end, pt)) {
+        if (d > segLen + 1e-3 && !isRayStartEnd && !hasSegment(end, pt)) {
           addSeg(end, pt, idx, { dashed: true, colorHint: 'aux' });
         }
 
-        if (p.equalP1 && p.equalP2) {
+        if (p.equalP1 && p.equalP2 && Math.abs(mult - 1) < 1e-3) {
           eqSegGroup = (eqSegGroup % 3) + 1;
           equalSegments.push(
             { id: `eqs-${idx}-ps1`, p1: start, p2: pt, group: eqSegGroup, stepIndex: idx },
@@ -1571,7 +1674,10 @@ export function evaluateGeometryScene(
           pos = add(pStart, scale(segVec, ratio));
         }
 
-        if (!hasSegment(start, end)) {
+        const hasRayOrLine = segments.some(
+          (s) => (s.isRay && s.from === start && s.to === end) || (s.isLine && ((s.from === start && s.to === end) || (s.from === end && s.to === start)))
+        );
+        if (!hasSegment(start, end) && !hasRayOrLine) {
           addSeg(start, end, idx, { colorHint: 'base' });
         }
         setDependentPoint(pt, pos, idx, true, { type: 'free' });
@@ -1596,13 +1702,17 @@ export function evaluateGeometryScene(
         const pt = (p.point as string) || 'D';
         const origin = (p.origin as string) || 'M';
         const ref = (p.ref as string) || 'A';
+        const mult = Number(p.mult) || 1;
 
         const pOrigin = getPt(origin, { x: 0, y: -1 }, idx);
         const pRef = getPt(ref, { x: 0, y: 2 }, idx);
         const oppDir = normalize(sub(pOrigin, pRef));
         const isFreeOnRay = Boolean(p.isFreeOnRay || (!p.lengthCm && !p.equalP1 && !p.equalP2));
 
-        if (!hasSegment(ref, origin)) {
+        const hasRefRayOrLine = segments.some(
+          (s) => (s.isRay && s.from === origin && s.to === ref) || (s.isLine && ((s.from === origin && s.to === ref) || (s.from === ref && s.to === origin)))
+        );
+        if (!hasSegment(ref, origin) && !hasRefRayOrLine) {
           addSeg(ref, origin, idx, { colorHint: 'aux' });
         }
 
@@ -1621,7 +1731,7 @@ export function evaluateGeometryScene(
           if (p.lengthCm) {
             d = Number(p.lengthCm);
           } else if (p.equalP1 && p.equalP2 && points[p.equalP1] && points[p.equalP2]) {
-            d = dist(points[p.equalP1].pos, points[p.equalP2].pos);
+            d = dist(points[p.equalP1].pos, points[p.equalP2].pos) * mult;
           }
 
           const pNew = add(pOrigin, scale(oppDir, d));
@@ -1631,7 +1741,7 @@ export function evaluateGeometryScene(
             lengthLabel: p.lengthCm ? `${p.lengthCm} cm` : undefined,
           });
 
-          if (p.equalP1 && p.equalP2) {
+          if (p.equalP1 && p.equalP2 && Math.abs(mult - 1) < 1e-3) {
             eqSegGroup = (eqSegGroup % 3) + 1;
             equalSegments.push(
               { id: `eqs-${idx}-opp1`, p1: origin, p2: pt, group: eqSegGroup, stepIndex: idx },
@@ -1677,9 +1787,10 @@ export function evaluateGeometryScene(
       case 'CONNECT': {
         const from = (p.from as string) || 'A';
         const to = (p.to as string) || 'M';
-        getPt(from, { x: -1, y: 1 }, idx);
-        getPt(to, { x: 1, y: -1 }, idx);
-        addSeg(from, to, idx, { colorHint: 'aux' });
+        const isRay = Boolean(p.isRay);
+        getPt(from, isRay ? { x: -2.2, y: -1.4 } : { x: -1, y: 1 }, idx);
+        getPt(to, isRay ? { x: 2.8, y: -1.4 } : { x: 1, y: -1 }, idx);
+        addSeg(from, to, idx, { isRay, colorHint: isRay ? 'base' : 'aux' });
         break;
       }
 
@@ -1696,7 +1807,7 @@ export function evaluateGeometryScene(
           src
             .replace(/^(?:(?:câu|ý)\s+)?[a-e]\s*[).:]\s*/i, '')
             .replace(
-              /^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|cm\b|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định)\s*:?\s*/i,
+              /^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|cm\b|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định|cho\s+biết)\s*:?\s*/i,
               ''
             )
             .trim()
@@ -1872,7 +1983,7 @@ export function evaluateGeometryScene(
         part
           .replace(/^(?:(?:câu|ý)\s+)?[a-e]\s*[).:]\s*/i, '')
           .replace(
-            /^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|cm\b|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định)\s*:?\s*/i,
+            /^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|cm\b|tính(?:\s+số\s+đo)?|so\s+sánh|tìm|xác\s+định|cho\s+biết)\s*:?\s*/i,
             ''
           )
       );

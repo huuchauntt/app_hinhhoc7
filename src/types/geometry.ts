@@ -11,6 +11,7 @@ export type CommandType =
   | 'ANGLE_TRIANGLE'
   | 'SEGMENT'
   | 'ANGLE_DEF'
+  | 'RAY_ANGLE'
   | 'PARALLEL_LINES'
   | 'PARALLEL_RAYS'
   | 'PARALLEL_RAY'

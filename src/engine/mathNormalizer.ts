@@ -210,6 +210,12 @@ export function preprocessMathText(raw: string): PreprocessResult {
     С: 'C',
     Т: 'T',
     Х: 'X',
+    а: 'a',
+    е: 'e',
+    о: 'o',
+    р: 'p',
+    с: 'c',
+    х: 'x',
   };
 
   let text = raw
@@ -217,53 +223,164 @@ export function preprocessMathText(raw: string): PreprocessResult {
     .replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
     // Normalize non-breaking & Unicode spaces to regular space
     .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
-    // Normalize typographic punctuation & Icelandic eth lookalikes for Vietnamese đ/Đ
+    // Normalize typographic punctuation, Greek Delta, Unicode math symbols & Icelandic eth lookalikes
     .replace(/[，‚]/g, ',')
     .replace(/；/g, ';')
     .replace(/：/g, ':')
     .replace(/．/g, '.')
+    .replace(/[−–—]/g, '-')
+    .replace(/Δ/g, '△')
+    .replace(/[∥⫽]/g, '//')
+    .replace(/\|\|/g, '//')
+    .replace(/[⟂丄]/g, '⊥')
+    .replace(/[’‘′`]/g, "'")
     .replace(/ð/g, 'đ')
     .replace(/Ð/g, 'Đ')
-    .replace(/[АВЕКМНОРСТХ]/g, (ch) => CYRILLIC_LOOKALIKES[ch] ?? ch)
+    .replace(/[АВЕКМНОРСТХаеорсх]/g, (ch) => CYRILLIC_LOOKALIKES[ch] ?? ch)
+    // Normalize decimal commas between digits (e.g. "3,5 cm", "45,5°") -> "3.5 cm", "45.5°"
+    .replace(/(\d),(\d)/g, '$1.$2')
+    // Normalize degrees & centimeters written in words or ordinal superscripts ("60 độ", "60º", "3 xăng-ti-mét")
+    .replace(/(\d+(?:\.\d+)?)\s*(?:[°º˚]|độ(?![A-Za-zÀ-ỹ]))/gi, '$1°')
+    .replace(/(\d+(?:\.\d+)?)\s*(?:xăng[\s-]*ti[\s-]*mét|xen[\s-]*ti[\s-]*mét|centimet)\b/gi, '$1cm')
     // Normalize OCR membership "∈" mistyped as "e" or "є" inside parentheses e.g. (Ae Ox), (Be Oy) -> (A ∈ Ox)
     .replace(
-      /\(\s*([A-Z])\s*[eє]\s*((?:(?:tia|cạnh|đoạn(?:\s+thẳng)?|đường(?:\s+thẳng)?)\s+)?[A-Z][A-Za-z])\s*\)/g,
+      /\(\s*([A-Z])\s*[eє]\s*((?:(?:tia|cạnh|đoạn(?:\s+thẳng)?|đường(?:\s+thẳng)?)\s+)?[A-Z][A-Za-z]'?)\s*\)/g,
       '($1 ∈ $2)'
     )
-    // Normalize common Vietnamese OCR tone-mark typos on geometry terms (e.g. "đường thắng", "đường thằng", "đoạn thắng", "trung điếm")
+    // Normalize common Vietnamese OCR tone-mark typos on geometry terms
     .replace(/(?<![A-Za-zÀ-ỹ])([Đđd])ường\s+th[ăằắẳẵặaàáảãạ]ng(?![A-Za-zÀ-ỹ])/gi, (_m, d: string) =>
       `${d === 'Đ' || d === 'D' ? 'Đ' : 'đ'}ường thẳng`
     )
     .replace(/(?<![A-Za-zÀ-ỹ])([Đđ])oạn\s+th[ăằắẳẵặaàáảãạ]ng(?![A-Za-zÀ-ỹ])/gi, (_m, d: string) => `${d}oạn thẳng`)
     .replace(/(?<![A-Za-zÀ-ỹ])(giao|trung)\s+đi[eêềếểễệ]m(?![A-Za-zÀ-ỹ])/gi, (_m, w: string) => `${w} điểm`)
+    .replace(/(?<![A-Za-zÀ-ỹ])th[ăằắẳẵặaàáảãạ]ng\s+hàng(?![A-Za-zÀ-ỹ])/gi, 'thẳng hàng')
     .replace(
-      /\b([A-Z][A-Za-z])\s+c[ăằắẳẵặâầấẩẫậ]t\s+((?:(?:đường(?:\s+thẳng)?|đoạn(?:\s+thẳng)?|tia|cạnh)\s+)?[A-Z][A-Za-z])\s+t[aàáảãạ]i\s+([A-Z])\b/g,
+      /(?<![A-Za-zÀ-ỹ])([A-Z][A-Za-z]'?)\s+c[ăằắẳẵặâầấẩẫậ]t\s+((?:(?:đường(?:\s+thẳng)?|đoạn(?:\s+thẳng)?|tia|cạnh)\s+)?[A-Z][A-Za-z]'?)\s+t[aàáảãạ]i\s+([A-Z])(?![A-Za-zÀ-ỹ])/g,
       '$1 cắt $2 tại $3'
+    );
+
+  // Restore unaccented Vietnamese geometry keywords when typed quickly without tone marks (preserving uppercase segment names)
+  const UNACCENTED_PHRASES: [RegExp, string][] = [
+    [/(?<![A-Za-zÀ-ỹ])([Tt])am\s+giac(?![A-Za-zÀ-ỹ])/g, '$1am giác'],
+    [/(?<![A-Za-zÀ-ỹ])([Vv])uong\s+can(?![A-Za-zÀ-ỹ])/g, '$1uông cân'],
+    [/(?<![A-Za-zÀ-ỹ])([Vv])uong\s+goc(?![A-Za-zÀ-ỹ])/g, '$1uông góc'],
+    [/(?<![A-Za-zÀ-ỹ])([Vv])uong\s+tai(?![A-Za-zÀ-ỹ])/g, '$1uông tại'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])an\s+tai(?![A-Za-zÀ-ỹ])/g, '$1ân tại'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])rung\s+diem(?![A-Za-zÀ-ỹ])/g, '$1rung điểm'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])rung\s+tuyen(?![A-Za-zÀ-ỹ])/g, '$1rung tuyến'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])rung\s+truc(?![A-Za-zÀ-ỹ])/g, '$1rung trực'],
+    [/(?<![A-Za-zÀ-ỹ])([Pp])han\s+giac(?![A-Za-zÀ-ỹ])/g, '$1hân giác'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])uong\s+cao(?![A-Za-zÀ-ỹ])/g, '$1ường cao'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])uong\s+thang(?![A-Za-zÀ-ỹ])/g, '$1ường thẳng'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])oan\s+thang(?![A-Za-zÀ-ỹ])/g, '$1oạn thẳng'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])uong\s+tron(?![A-Za-zÀ-ỹ])/g, '$1ường tròn'],
+    [/(?<![A-Za-zÀ-ỹ])([Hh])inh\s+chieu(?![A-Za-zÀ-ỹ])/g, '$1ình chiếu'],
+    [/(?<![A-Za-zÀ-ỹ])([Gg])iao\s+diem(?![A-Za-zÀ-ỹ])/g, '$1iao điểm'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])hung\s+minh(?![A-Za-zÀ-ỹ])/g, '$1hứng minh'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])hung\s+to(?![A-Za-zÀ-ỹ])/g, '$1hứng tỏ'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])rong\s+tam(?![A-Za-zÀ-ỹ])/g, '$1rọng tâm'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])ruc\s+tam(?![A-Za-zÀ-ỹ])/g, '$1rực tâm'],
+    [/(?<![A-Za-zÀ-ỹ])([Nn])goai\s+tiep(?![A-Za-zÀ-ỹ])/g, '$1goại tiếp'],
+    [/(?<![A-Za-zÀ-ỹ])([Nn])oi\s+tiep(?![A-Za-zÀ-ỹ])/g, '$1ội tiếp'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])ia\s+doi(?![A-Za-zÀ-ỹ])/g, '$1ia đối'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])oi\s+xung(?![A-Za-zÀ-ỹ])/g, '$1ối xứng'],
+    [/(?<![A-Za-zÀ-ỹ])([Kk])eo\s+dai(?![A-Za-zÀ-ỹ])/g, '$1éo dài'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])at\s+nhau(?![A-Za-zÀ-ỹ])/g, '$1ắt nhau'],
+    [/(?<![A-Za-zÀ-ỹ])([Hh])inh\s+ve(?![A-Za-zÀ-ỹ])/g, '$1ình vẽ'],
+    [/(?<![A-Za-zÀ-ỹ])([Bb])an\s+kinh(?![A-Za-zÀ-ỹ])/g, '$1án kính'],
+    [/(?<![A-Za-zÀ-ỹ])([Nn])ua\s+mat\s+phang(?![A-Za-zÀ-ỹ])/g, '$1ửa mặt phẳng'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])ung\s+phia(?![A-Za-zÀ-ỹ])/g, '$1ùng phía'],
+    [/(?<![A-Za-zÀ-ỹ])([Ll])ay(?![A-Za-zÀ-ỹ])/g, '$1ấy'],
+    [/(?<![A-Za-zÀ-ỹ])([Kk])e(?![A-Za-zÀ-ỹ])/g, '$1ẻ'],
+    [/(?<![A-Za-zÀ-ỹ])([Vv])e(?![A-Za-zÀ-ỹ])/g, '$1ẽ'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])ai(?![A-Za-zÀ-ỹ])/g, '$1ại'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])ua(?![A-Za-zÀ-ỹ])/g, '$1ủa'],
+    [/(?<![A-Za-zÀ-ỹ])([Tt])huoc(?![A-Za-zÀ-ỹ])/g, '$1huộc'],
+    [/(?<![A-Za-zÀ-ỹ])([Nn])hon(?![A-Za-zÀ-ỹ])/g, '$1họn'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])eu(?![A-Za-zÀ-ỹ])/g, '$1ều'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])at(?![A-Za-zÀ-ỹ])/g, '$1ắt'],
+    [/(?<![A-Za-zÀ-ỹ])([Vv])oi(?![A-Za-zÀ-ỹ])/g, '$1ới'],
+    [/(?<![A-Za-zÀ-ỹ])([Dd])iem(?![A-Za-zÀ-ỹ])/g, '$1iểm'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])anh(?![A-Za-zÀ-ỹ])/g, '$1ạnh'],
+    [/(?<![A-Za-zÀ-ỹ])([Gg])oc(?![A-Za-zÀ-ỹ])/g, '$1óc'],
+    [/(?<![A-Za-zÀ-ỹ])([Cc])ho(?![A-Za-zÀ-ỹ])/g, '$1ho'],
+    [/(?<![A-Za-zÀ-ỹ])([Vv])uong(?![A-Za-zÀ-ỹ])/g, '$1uông'],
+    [/(?<![A-Za-zÀ-ỹ])la(?=\s+[A-Z]{2,3}(?![A-Za-zÀ-ỹ])|\s+(?:trung|đường|tia|tam|góc|phân))/g, 'là'],
+  ];
+  for (const [rx, rep] of UNACCENTED_PHRASES) {
+    text = text.replace(rx, rep);
+  }
+
+  // Normalize unambiguous lowercase geometry names when typed hastily without Shift
+  text = text
+    .replace(
+      /(?<![A-Za-zÀ-ỹ])(tam\s+giác(?:\s+(?:nhọn|vuông(?:\s+cân)?|cân|đều|tù))?\s+(?:(?:tại|ở)\s+[A-Z]\s+(?:là\s+)?)?)([a-z]{3})(?![A-Za-zÀ-ỹ])/gi,
+      (_m, pre: string, tri: string) => `${pre}${tri.toUpperCase()}`
+    )
+    .replace(/△\s*([a-z]{3})(?![A-Za-zÀ-ỹ])/g, (_m, tri: string) => `△${tri.toUpperCase()}`)
+    .replace(
+      /(?<![A-Za-zÀ-ỹ])(vuông(?:\s+cân)?|cân)\s+(tại|ở)\s+([a-z])(?![A-Za-zÀ-ỹ])/gi,
+      (_m, kind: string, prep: string, v: string) => `${kind} ${prep} ${v.toUpperCase()}`
+    )
+    .replace(
+      /(?<![A-Za-zÀ-ỹ])tia\s+([oabcdemnihk])([xyzt]'?)(?![A-Za-zÀ-ỹ])/gi,
+      (_m, o: string, r: string) => `tia ${o.toUpperCase()}${r.toLowerCase()}`
+    )
+    .replace(
+      /(?<![A-Za-zÀ-ỹ])(trung\s+điểm(?:\s+của)?(?:\s+(?:cạnh|đoạn(?:\s+thẳng)?))?\s+)([a-z]{2})(?![A-Za-zÀ-ỹ])/gi,
+      (_m, pre: string, seg: string) => `${pre}${seg.toUpperCase()}`
+    )
+    .replace(
+      /(?<![A-Za-zÀ-ỹ])(góc\s+(?:(?:nhọn|tù|vuông|bẹt)\s+)?)(xoy|xoz|yoz|xot|yot|aob|boc|aoc|abc|bac|acb|cab|bca|cba)(?![A-Za-zÀ-ỹ])/gi,
+      (_m, pre: string, ang: string) => {
+        const formatted = /^x|^y|^z|^t/i.test(ang) && ang[1].toLowerCase() === 'o'
+          ? `${ang[0].toLowerCase()}O${ang[2].toLowerCase()}`
+          : ang.toUpperCase();
+        return `${pre}${formatAngleHat(formatted)}`;
+      }
     );
 
   const counts = new Map<string, PreprocessReplacement>();
 
   for (const rule of PREPROCESSOR_RULES) {
-    const matches = text.match(rule.regex);
-    if (matches && matches.length > 0) {
-      if (rule.symbol && rule.symbol !== ' ' && rule.symbol !== 'tách công thức') {
-        const key = `${rule.label}->${rule.symbol}`;
-        const existing = counts.get(key);
-        if (existing) {
-          existing.count += matches.length;
-        } else {
-          counts.set(key, { label: rule.label, symbol: rule.symbol, count: matches.length });
-        }
+    let matchCount = 0;
+    const hasDollarTemplate = typeof rule.replace === 'string' && rule.replace.includes('$');
+    text = text.replace(rule.regex, (...args: unknown[]) => {
+      matchCount += 1;
+      if (typeof rule.replace === 'function') {
+        return rule.replace(...(args as [string, ...string[]]));
       }
-      text =
-        typeof rule.replace === 'function'
-          ? text.replace(rule.regex, rule.replace as (...args: string[]) => string)
-          : text.replace(rule.regex, rule.replace);
+      if (!hasDollarTemplate) {
+        return rule.replace as string;
+      }
+      const matchStr = String(args[0] ?? '');
+      return (rule.replace as string).replace(/\$([1-9]|&|\$)/g, (_tok, ref: string) =>
+        ref === '$' ? '$' : ref === '&' ? matchStr : String(args[Number(ref)] ?? '')
+      );
+    });
+
+    if (matchCount > 0 && rule.symbol && rule.symbol !== ' ' && rule.symbol !== 'tách công thức') {
+      const key = `${rule.label}->${rule.symbol}`;
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += matchCount;
+      } else {
+        counts.set(key, { label: rule.label, symbol: rule.symbol, count: matchCount });
+      }
     }
   }
 
   // Clean stray braces around simple tokens (e.g. {A} -> A)
   text = text.replace(/\{([A-Za-z0-9°₁₂₃₄₅₆₇₈₉△⊥/ÂÊÔÎÛ\u0302]+)\}/g, '$1');
+
+  // Convert standalone modifier circumflex \u02C6 (e.g. Aˆ -> Â, xOˆy -> xÔy)
+  text = text
+    .replace(/([A-Za-z])([A-Z])\s*\u02C6([A-Za-z])/g, (_m, r1: string, v: string, r2: string) =>
+      formatAngleHat(`${r1}${v}${r2}`)
+    )
+    .replace(/([A-Z])\s*\u02C6([₀₁₂₃₄₅₆₇₈₉0-9]*)/g, (_m, v: string, sub: string) =>
+      formatAngleHat(`${v}${sub}`)
+    );
 
   // Convert "góc A1" / "góc A₁" -> "Â₁" and "góc xOy" / "góc ABC" -> "xÔy" / "AB̂C" when written without hat
   text = text.replace(
@@ -271,8 +388,13 @@ export function preprocessMathText(raw: string): PreprocessResult {
     (_m, letter: string, digits: string) => `góc ${formatAngleHat(`${letter.toUpperCase()}${digits}`)}`
   );
   text = text.replace(
-    /\bgóc\s+([a-zA-Z])([A-Z])([a-zA-Z])\b/g,
-    (_m, r1: string, v: string, r2: string) => `góc ${formatAngleHat(`${r1}${v}${r2}`)}`
+    /\bgóc\s+([a-zA-Z])([A-Z])([a-zA-Z]'?)(?![A-Za-zÀ-ỹ0-9'])/g,
+    (_m, r1: string, v: string, r2: string) => {
+      if (r2.endsWith("'")) {
+        return `góc ${r1}${formatAngleHat(v)}${r2}`;
+      }
+      return `góc ${formatAngleHat(`${r1}${v}${r2}`)}`;
+    }
   );
 
   // Normalize spacing around symbols for deterministic rule-based regex matching

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Monitor, Pencil, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { DisplayMode, GeometryStep, ParserMode, QuizQuestion, RightTab, ViewportMode } from './types/geometry';
 import { SAMPLE_PROBLEMS } from './engine/sampleProblems';
@@ -22,7 +22,7 @@ const WORKSPACE_TABS: { id: WorkspaceTab; label: string }[] = [
 
 export default function App() {
   const initialProblem = SAMPLE_PROBLEMS[0].text;
-  const initialParsed = parseGeometryRuleBased(initialProblem);
+  const initialParsed = useMemo(() => parseGeometryRuleBased(initialProblem), []);
 
   const [problemText, setProblemText] = useState(initialProblem);
   const [parserMode, setParserMode] = useState<ParserMode>('rule-based');
@@ -46,7 +46,11 @@ export default function App() {
   const [mobileSection, setMobileSection] = useState<WorkspaceTab>('steps');
   const [pcTab, setPcTab] = useState<WorkspaceTab>('steps');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isRightPanelOpen, setIsRightPanelOpen] = useState(true);
   const [isMobileCanvasExpanded, setIsMobileCanvasExpanded] = useState(false);
+  const [visualHeight, setVisualHeight] = useState<number | null>(null);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
 
   // Auto-detect narrow screens into mobile layout initially
   useEffect(() => {
@@ -83,6 +87,18 @@ export default function App() {
   const handleSelectStep = useCallback((idx: number) => {
     setIsAutoPlaying(false);
     setActiveStepIndex(idx);
+  }, []);
+
+  const handleToggleSidebar = useCallback(() => {
+    setIsSidebarOpen((open) => !open);
+  }, []);
+
+  const handleToggleRightPanel = useCallback(() => {
+    setIsRightPanelOpen((open) => !open);
+  }, []);
+
+  const handleToggleExpand = useCallback(() => {
+    setIsMobileCanvasExpanded((v) => !v);
   }, []);
 
   // Desktop keyboard shortcuts: Left/Right arrows for stepping, Space for auto-play
@@ -128,6 +144,10 @@ export default function App() {
       const targetMode = modeOverride ?? parserMode;
       if (!targetText) return undefined;
 
+      setIsInputFocused(false);
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLTextAreaElement) {
+        document.activeElement.blur();
+      }
       setIsAutoPlaying(false);
       setIsAnalyzing(true);
       try {
@@ -161,7 +181,58 @@ export default function App() {
 
   const isMobileView = viewportMode === 'mobile';
 
-  const mobileCanvasHeightClass = isMobileCanvasExpanded
+  // Track visible viewport height & virtual keyboard state on mobile Chrome/Safari
+  useEffect(() => {
+    if (!isMobileView || typeof window === 'undefined') {
+      setVisualHeight(null);
+      setIsKeyboardOpen(false);
+      return;
+    }
+
+    const vv = window.visualViewport;
+    let lastWidth = vv ? vv.width : window.innerWidth;
+    let baselineHeight = Math.max(window.innerHeight, vv ? vv.height : 0);
+
+    const updateViewport = () => {
+      const currentWidth = vv ? vv.width : window.innerWidth;
+      const currentHeight = vv ? vv.height : window.innerHeight;
+      if (Math.abs(currentWidth - lastWidth) > 80) {
+        lastWidth = currentWidth;
+        baselineHeight = Math.max(window.innerHeight, currentHeight);
+      } else if (currentHeight > baselineHeight) {
+        baselineHeight = currentHeight;
+      }
+
+      setVisualHeight(Math.round(currentHeight));
+      const keyboardOpen = vv
+        ? vv.height < window.innerHeight * 0.78 || vv.height < baselineHeight * 0.78
+        : false;
+      setIsKeyboardOpen(keyboardOpen);
+    };
+
+    updateViewport();
+
+    if (vv) {
+      vv.addEventListener('resize', updateViewport);
+      vv.addEventListener('scroll', updateViewport);
+    }
+    window.addEventListener('resize', updateViewport);
+
+    return () => {
+      if (vv) {
+        vv.removeEventListener('resize', updateViewport);
+        vv.removeEventListener('scroll', updateViewport);
+      }
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, [isMobileView]);
+
+  const isMobileCanvasCollapsed =
+    isMobileView && (isKeyboardOpen || (mobileSection === 'input' && isInputFocused));
+
+  const mobileCanvasHeightClass = isMobileCanvasCollapsed
+    ? 'h-0 min-h-0 overflow-hidden opacity-0 pointer-events-none'
+    : isMobileCanvasExpanded
     ? 'h-[62dvh] min-h-[300px]'
     : mobileSection === 'input'
     ? 'h-[23dvh] min-h-[145px] max-h-[185px]'
@@ -177,25 +248,28 @@ export default function App() {
 
   return (
     <div
+      style={isMobileView ? { height: visualHeight ? `${visualHeight}px` : '100dvh' } : undefined}
       className={`flex flex-col bg-slate-50 text-slate-900 ${
         isMobileView ? 'h-[100dvh] overflow-hidden' : 'min-h-screen md:h-[100dvh] md:overflow-hidden'
       }`}
     >
-      {/* Clean Single-Row 3-Zone Top Bar */}
+      {/* Clean Single-Row 3-Zone Top Bar — slimmed on PC to maximize figure height */}
       <header
-        className={`shrink-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-3 sm:gap-8 ${
-          isMobileView ? 'h-11' : 'h-12 sticky top-0'
+        className={`shrink-0 z-30 bg-white border-b border-slate-200 flex items-center justify-between gap-3 ${
+          isMobileView ? 'h-11 px-3' : 'h-9 px-3 sm:px-4 sticky top-0'
         }`}
       >
         {/* Zone 1: Single-line Brand Wordmark */}
         <a
           href="#top"
           onClick={(e) => e.preventDefault()}
-          className="text-[15px] sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 flex items-center gap-2 min-w-0"
+          className={`font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 flex items-center gap-1.5 min-w-0 ${
+            isMobileView ? 'text-[15px]' : 'text-sm sm:text-[15px]'
+          }`}
         >
           <svg
-            width="21"
-            height="21"
+            width={isMobileView ? 20 : 17}
+            height={isMobileView ? 20 : 17}
             viewBox="0 0 24 24"
             fill="none"
             className="text-sky-600 shrink-0"
@@ -209,18 +283,18 @@ export default function App() {
         </a>
 
         {/* Zone 2: Concise Single-Line Workspace Mode Controls (Desktop) */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+        <nav className="hidden md:flex items-center gap-5 text-xs font-medium text-slate-600">
           <button
             type="button"
             onClick={() => {
               soundEngine.playClick();
               setViewportMode('pc');
             }}
-            className={`inline-flex items-center gap-1.5 py-1 transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 py-0.5 transition-colors whitespace-nowrap shrink-0 ${
               !isMobileView ? 'text-sky-700 font-semibold' : 'hover:text-slate-900'
             }`}
           >
-            <Monitor className="w-4 h-4" />
+            <Monitor className="w-3.5 h-3.5" />
             Máy tính
           </button>
           <button
@@ -229,24 +303,26 @@ export default function App() {
               soundEngine.playClick();
               setViewportMode('mobile');
             }}
-            className={`inline-flex items-center gap-1.5 py-1 transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex items-center gap-1.5 py-0.5 transition-colors whitespace-nowrap shrink-0 ${
               isMobileView ? 'text-sky-700 font-semibold' : 'hover:text-slate-900'
             }`}
           >
-            <Smartphone className="w-4 h-4" />
+            <Smartphone className="w-3.5 h-3.5" />
             Di động
           </button>
         </nav>
 
         {/* Zone 3: Quiet Utility Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
               soundEngine.playClick();
               setViewportMode((m) => (m === 'pc' ? 'mobile' : 'pc'));
             }}
-            className="md:hidden min-h-[36px] px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className={`md:hidden px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              isMobileView ? 'min-h-[34px]' : 'h-7'
+            }`}
           >
             {isMobileView ? <Monitor className="w-3.5 h-3.5 text-sky-600" /> : <Smartphone className="w-3.5 h-3.5 text-sky-600" />}
             {isMobileView ? 'PC' : 'Di động'}
@@ -257,9 +333,15 @@ export default function App() {
             onClick={handleToggleSound}
             title={soundOn ? 'Tắt âm thanh thao tác' : 'Bật âm thanh thao tác'}
             aria-label={soundOn ? 'Tắt âm thanh' : 'Bật âm thanh'}
-            className="min-h-[36px] sm:min-h-[38px] px-2 sm:px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            className={`rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-medium text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              isMobileView ? 'min-h-[34px] px-2 text-xs' : 'h-7 px-2.5 text-[11px]'
+            }`}
           >
-            {soundOn ? <Volume2 className="w-4 h-4 text-sky-600" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+            {soundOn ? (
+              <Volume2 className="w-3.5 h-3.5 text-sky-600" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+            )}
             <span className="hidden sm:inline">{soundOn ? 'Âm thanh: Bật' : 'Âm thanh: Tắt'}</span>
           </button>
         </div>
@@ -267,11 +349,15 @@ export default function App() {
 
       {/* Main Content Area */}
       {!isMobileView ? (
-        /* PC 2-Zone GeoGebra Studio: Collapsible Left Tabbed Sidebar + Maximized Dominant Canvas */
+        /* PC Studio Layout: Collapsible Left Tabbed Sidebar + Full-Height Dominant Canvas + Collapsible Right Steps/Annotation Sidebar */
         <main
-          className={`flex-1 min-h-0 w-full max-w-[1920px] mx-auto p-2 sm:p-2.5 grid gap-2.5 md:overflow-hidden ${
-            isSidebarOpen
-              ? 'grid-cols-1 md:grid-cols-[315px_minmax(0,1fr)] xl:grid-cols-[345px_minmax(0,1fr)]'
+          className={`flex-1 min-h-0 w-full max-w-[1920px] mx-auto p-1.5 grid gap-1.5 md:overflow-hidden ${
+            isSidebarOpen && isRightPanelOpen
+              ? 'grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)_212px] lg:grid-cols-[276px_minmax(0,1fr)_236px] xl:grid-cols-[308px_minmax(0,1fr)_264px]'
+              : isSidebarOpen
+              ? 'grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)]'
+              : isRightPanelOpen
+              ? 'grid-cols-1 md:grid-cols-[minmax(0,1fr)_236px] xl:grid-cols-[minmax(0,1fr)_268px]'
               : 'grid-cols-1'
           }`}
         >
@@ -371,8 +457,8 @@ export default function App() {
             </aside>
           )}
 
-          {/* Dominant Canvas Anchor (order-1 on < md so Canvas stays pinned at top even on narrow screens) */}
-          <section className="order-1 md:order-2 flex flex-col gap-2 min-h-[460px] md:min-h-0 overflow-hidden">
+          {/* Dominant Full-Height Canvas Anchor (order-1 on < md so Canvas stays pinned at top) */}
+          <section className="order-1 md:order-2 flex flex-col min-h-[460px] md:min-h-0 overflow-hidden">
             <GeometryCanvas
               steps={steps}
               activeStepIndex={activeStepIndex}
@@ -380,20 +466,30 @@ export default function App() {
               onDisplayModeChange={setDisplayMode}
               resetSignal={resetSignal}
               isSidebarOpen={isSidebarOpen}
-              onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
-            />
-            <PlaybackControls
-              steps={steps}
-              activeStepIndex={activeStepIndex}
-              isAutoPlaying={isAutoPlaying}
-              onSelectStep={handleSelectStep}
-              onGoFirst={() => handleSelectStep(1)}
-              onGoPrev={() => handleSelectStep(Math.max(1, activeStepIndex - 1))}
-              onGoNext={() => handleSelectStep(Math.min(steps.length, activeStepIndex + 1))}
-              onToggleAuto={handleToggleAuto}
-              onGoLast={() => handleSelectStep(steps.length)}
+              onToggleSidebar={handleToggleSidebar}
+              isRightPanelOpen={isRightPanelOpen}
+              onToggleRightPanel={handleToggleRightPanel}
             />
           </section>
+
+          {/* Right Collapsible Steps & Pedagogical Note ("Chú thích") Sidebar */}
+          {isRightPanelOpen && (
+            <aside className="order-3 md:order-3 min-h-[260px] md:min-h-0 overflow-hidden">
+              <PlaybackControls
+                steps={steps}
+                activeStepIndex={activeStepIndex}
+                isAutoPlaying={isAutoPlaying}
+                onSelectStep={handleSelectStep}
+                onGoFirst={() => handleSelectStep(1)}
+                onGoPrev={() => handleSelectStep(Math.max(1, activeStepIndex - 1))}
+                onGoNext={() => handleSelectStep(Math.min(steps.length, activeStepIndex + 1))}
+                onToggleAuto={handleToggleAuto}
+                onGoLast={() => handleSelectStep(steps.length)}
+                layout="sidebar"
+                onCollapse={() => setIsRightPanelOpen(false)}
+              />
+            </aside>
+          )}
         </main>
       ) : (
         /* Mobile Split-Viewport Shell: Top Stage (Canvas + Step Bar) ALWAYS PINNED, Bottom Pane scrolls independently */
@@ -408,23 +504,25 @@ export default function App() {
               resetSignal={resetSignal}
               compact
               isExpanded={isMobileCanvasExpanded}
-              onToggleExpand={() => setIsMobileCanvasExpanded((v) => !v)}
+              onToggleExpand={handleToggleExpand}
             />
           </div>
 
           {/* Direct Step Controls + One-Tap Step Strip (B1..KL) + Chú thích right under figure */}
-          <PlaybackControls
-            steps={steps}
-            activeStepIndex={activeStepIndex}
-            isAutoPlaying={isAutoPlaying}
-            onSelectStep={handleSelectStep}
-            onGoFirst={() => handleSelectStep(1)}
-            onGoPrev={() => handleSelectStep(Math.max(1, activeStepIndex - 1))}
-            onGoNext={() => handleSelectStep(Math.min(steps.length, activeStepIndex + 1))}
-            onToggleAuto={handleToggleAuto}
-            onGoLast={() => handleSelectStep(steps.length)}
-            compact
-          />
+          {!isMobileCanvasCollapsed && (
+            <PlaybackControls
+              steps={steps}
+              activeStepIndex={activeStepIndex}
+              isAutoPlaying={isAutoPlaying}
+              onSelectStep={handleSelectStep}
+              onGoFirst={() => handleSelectStep(1)}
+              onGoPrev={() => handleSelectStep(Math.max(1, activeStepIndex - 1))}
+              onGoNext={() => handleSelectStep(Math.min(steps.length, activeStepIndex + 1))}
+              onToggleAuto={handleToggleAuto}
+              onGoLast={() => handleSelectStep(steps.length)}
+              compact
+            />
+          )}
 
           {/* Lower Independent Scrollable Learning Panel (Never scrolls the figure off-screen!) */}
           <div className="flex-1 min-h-0 bg-white border border-slate-200 rounded-xl flex flex-col overflow-hidden">
@@ -438,6 +536,9 @@ export default function App() {
                     onClick={() => {
                       soundEngine.playClick();
                       setMobileSection(tab.id);
+                      if (tab.id !== 'input') {
+                        setIsInputFocused(false);
+                      }
                       if (tab.id === 'input') {
                         setIsMobileCanvasExpanded(false);
                       }
@@ -486,6 +587,7 @@ export default function App() {
                     isAnalyzing={isAnalyzing}
                     parseMeta={parseMeta}
                     embedded
+                    onInputFocusChange={setIsInputFocused}
                   />
                 </div>
               )}

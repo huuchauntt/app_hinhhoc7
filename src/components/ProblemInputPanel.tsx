@@ -22,6 +22,7 @@ interface ProblemInputPanelProps {
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   embedded?: boolean;
+  onInputFocusChange?: (focused: boolean) => void;
 }
 
 export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
@@ -35,11 +36,15 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
   collapsed = false,
   onToggleCollapse,
   embedded = false,
+  onInputFocusChange,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const problemTextRef = useRef(problemText);
   problemTextRef.current = problemText;
+  const prevLengthRef = useRef(problemText.length);
   const replaceSampleOnSpeechRef = useRef(false);
+  const focusScrollTimerRef = useRef<number | null>(null);
+  const blurTimerRef = useRef<number | null>(null);
   const pendingCursorRef = useRef<{
     pos: number;
     parentEl: HTMLElement | null;
@@ -49,6 +54,25 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
 
   const [showTemplates, setShowTemplates] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+  const [debouncedText, setDebouncedText] = useState(problemText);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedText(problemText);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [problemText]);
+
+  useEffect(() => {
+    return () => {
+      if (focusScrollTimerRef.current !== null) {
+        window.clearTimeout(focusScrollTimerRef.current);
+      }
+      if (blurTimerRef.current !== null) {
+        window.clearTimeout(blurTimerRef.current);
+      }
+    };
+  }, []);
 
   const getScrollableParent = useCallback((el: HTMLElement | null): HTMLElement | null => {
     let cur = el?.parentElement || null;
@@ -62,24 +86,36 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
     return null;
   }, []);
 
-  const syncTextareaHeight = useCallback(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    const parentEl = getScrollableParent(ta);
-    const prevParentTop = parentEl ? parentEl.scrollTop : 0;
-    const prevWinY = window.scrollY;
+  const syncTextareaHeight = useCallback(
+    (forceMeasure = false) => {
+      const ta = textareaRef.current;
+      if (!ta) return;
 
-    ta.style.height = 'auto';
-    const nextHeight = Math.max(88, ta.scrollHeight + 2);
-    ta.style.height = `${nextHeight}px`;
+      const currentLength = problemTextRef.current.length;
+      const isGrowingOrSame = currentLength >= prevLengthRef.current;
+      prevLengthRef.current = currentLength;
 
-    if (parentEl) {
-      parentEl.scrollTop = prevParentTop;
-    }
-    if (window.scrollY !== prevWinY) {
-      window.scrollTo(window.scrollX, prevWinY);
-    }
-  }, [getScrollableParent]);
+      if (!forceMeasure && isGrowingOrSame && ta.style.height && ta.scrollHeight <= ta.clientHeight) {
+        return;
+      }
+
+      const parentEl = getScrollableParent(ta);
+      const prevParentTop = parentEl ? parentEl.scrollTop : 0;
+      const prevWinY = window.scrollY;
+
+      ta.style.height = 'auto';
+      const nextHeight = Math.max(88, ta.scrollHeight + 2);
+      ta.style.height = `${nextHeight}px`;
+
+      if (parentEl) {
+        parentEl.scrollTop = prevParentTop;
+      }
+      if (window.scrollY !== prevWinY) {
+        window.scrollTo(window.scrollX, prevWinY);
+      }
+    },
+    [getScrollableParent]
+  );
 
   // Auto-fit textarea height to full problem content AND restore cursor/scroll with zero jump after symbol insertion
   useLayoutEffect(() => {
@@ -88,9 +124,11 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
     const ta = textareaRef.current;
     if (pending && ta) {
       pendingCursorRef.current = null;
-      ta.focus({ preventScroll: true });
+      if (document.activeElement !== ta) {
+        ta.focus({ preventScroll: true });
+      }
       ta.setSelectionRange(pending.pos, pending.pos);
-      if (pending.parentEl) {
+      if (pending.parentEl && pending.parentEl.scrollTop !== pending.parentScrollTop) {
         pending.parentEl.scrollTop = pending.parentScrollTop;
       }
       if (window.scrollY !== pending.winY) {
@@ -107,14 +145,15 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
     const observer = new ResizeObserver(() => {
       if (ta.clientWidth !== lastWidth) {
         lastWidth = ta.clientWidth;
-        syncTextareaHeight();
+        syncTextareaHeight(true);
       }
     });
     observer.observe(ta);
     return () => observer.disconnect();
   }, [collapsed, syncTextareaHeight]);
 
-  const preprocessPreview = useMemo(() => preprocessMathText(problemText), [problemText]);
+  const preprocessPreview = useMemo(() => preprocessMathText(debouncedText), [debouncedText]);
+  const latexDetected = useMemo(() => hasLatexSyntax(debouncedText), [debouncedText]);
 
   // Automatically reflect "__custom__" when student edits text manually
   const selectedSampleId = useMemo(() => {
@@ -222,7 +261,8 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
 
   const handleManualNormalize = () => {
     soundEngine.playClick();
-    onChangeText(preprocessPreview.normalized);
+    const latestNormalized = preprocessMathText(problemText).normalized;
+    onChangeText(latestNormalized);
     setPasteNotice('Đã chuyển đổi ký hiệu sang chuẩn SGK Toán 7.');
     setTimeout(() => setPasteNotice(null), 2500);
   };
@@ -234,8 +274,6 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
       onAnalyze();
     }
   };
-
-  const latexDetected = hasLatexSyntax(problemText);
 
   // Compact collapsed view on PC so StepListPanel gets maximum vertical space
   if (collapsed && onToggleCollapse) {
@@ -320,6 +358,31 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
             onChange={(e) => {
               replaceSampleOnSpeechRef.current = false;
               onChangeText(e.target.value);
+            }}
+            onFocus={() => {
+              if (blurTimerRef.current !== null) {
+                window.clearTimeout(blurTimerRef.current);
+                blurTimerRef.current = null;
+              }
+              onInputFocusChange?.(true);
+              if (focusScrollTimerRef.current !== null) {
+                window.clearTimeout(focusScrollTimerRef.current);
+              }
+              focusScrollTimerRef.current = window.setTimeout(() => {
+                focusScrollTimerRef.current = null;
+                textareaRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+              }, 150);
+            }}
+            onBlur={() => {
+              if (blurTimerRef.current !== null) {
+                window.clearTimeout(blurTimerRef.current);
+              }
+              blurTimerRef.current = window.setTimeout(() => {
+                blurTimerRef.current = null;
+                if (document.activeElement !== textareaRef.current) {
+                  onInputFocusChange?.(false);
+                }
+              }, 120);
             }}
             onPaste={handlePaste}
             onKeyDown={handleKeyDown}

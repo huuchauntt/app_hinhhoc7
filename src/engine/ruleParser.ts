@@ -8,15 +8,18 @@ import { formatAngleHat, normalizeMathText, stripAngleHats, stripHat } from './m
 function extractAngleMeasurements(clause: string): { raw: string; vertex: string; label: string; degrees: number }[] {
   const results: { raw: string; vertex: string; label: string; degrees: number }[] = [];
   const nfd = clause.normalize('NFD');
-  const regex =
-    /(?:(?<![A-Za-z])(?:[Gg]o\u0301c\s+|∠\s*)?([A-Z]\u0302(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\u0302[A-Za-z]|[A-Z](?:[₀₁₂₃₄₅₆₇₈₉]+|[1-4]))(?![A-Za-z\u0300-\u036f])|(?:[Gg]o\u0301c\s+|∠\s*)([A-Z]\u0302?(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\u0302?[A-Za-z]))\s*=\s*(\d+(?:\.\d+)?)\s*°/g;
+  const conn = '(?:=|' + 'có\\s+số\\s+đo(?:\\s+bằng)?|bằng'.normalize('NFD') + ')';
+  const regex = new RegExp(
+    `(?:(?<![A-Za-zÀ-ỹ])(?:[Gg]o\\u0301c\\s+|∠\\s*)?([A-Z]\\u0302?(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\\u0302?[A-Za-z]'?)(?![A-Za-z\\u0300-\\u036f0-9']))\\s*${conn}\\s*(\\d+(?:\\.\\d+)?)\\s*°`,
+    'g'
+  );
 
   for (const m of nfd.matchAll(regex)) {
-    const token = (m[1] || m[2] || '').normalize('NFC');
-    const deg = parseFloat(m[3]);
+    const token = (m[1] || '').normalize('NFC');
+    const deg = parseFloat(m[2]);
     if (!token || Number.isNaN(deg)) continue;
     const stripped = stripHat(token);
-    const vertex = stripped.length === 3 ? stripped[1] : stripped[0];
+    const vertex = stripped.length >= 3 ? stripped[1] : stripped[0];
     results.push({
       raw: token,
       vertex,
@@ -34,7 +37,7 @@ function extractAngleTokens(clause: string): string[] {
   const tokens: string[] = [];
   const nfd = clause.normalize('NFD');
   const regex =
-    /(?:(?<![A-Za-z])([A-Z]\u0302(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\u0302[A-Za-z])(?![A-Za-z\u0300-\u036f])|(?:∠\s*|[Gg]o\u0301c\s+)([A-Z]\u0302?(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\u0302?[A-Za-z]))/g;
+    /(?:(?<![A-Za-z])([A-Z]\u0302(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\u0302[A-Za-z]'?)(?![A-Za-z\u0300-\u036f0-9'])|(?:∠\s*|[Gg]o\u0301c\s+)([A-Z]\u0302?(?:[₀₁₂₃₄₅₆₇₈₉0-9]+)?|[A-Za-z][A-Z]\u0302?[A-Za-z]'?))/g;
   for (const m of nfd.matchAll(regex)) {
     const tok = (m[1] || m[2] || '').normalize('NFC');
     if (tok) tokens.push(formatAngleHat(tok));
@@ -58,24 +61,28 @@ function protectPairedSpans(sentence: string): { masked: string; spans: string[]
 
   let masked = sentence;
   const pairedPatterns: RegExp[] = [
+    // Half-plane multi-ray construction: "trên cùng một nửa mặt phẳng bờ chứa tia Ox, vẽ hai tia Oy, Oz sao cho xÔy = 40°, xÔz = 110°"
+    /(?:trên\s+(?:cùng\s+)?(?:một\s+)?)?nửa\s+mặt\s+phẳng[^.;?!]*?bờ[^.;?!]*?(?:vẽ|kẻ)\s+(?:hai\s+|2\s+)?tia[^.;?!]+/gi,
     // Dual opposite rays: "trên tia đối của tia BC lấy Q và trên tia đối của tia CB lấy R sao cho BQ = CR"
-    /trên\s+tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Z]\s+lấy\s+(?:điểm\s+)?[A-Z](?:\s+bất\s+k[ìỳ])?\s*(?:,|và)\s*(?:trên\s+)?tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Z]\s+lấy\s+(?:điểm\s+)?[A-Z](?:\s*,?\s*sao cho\s+[A-Z]{2}\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
+    /trên\s+tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Za-z]'?\s+lấy\s+(?:điểm\s+)?[A-Z](?:\s+bất\s+k[ìỳ])?\s*(?:,|và)\s*(?:trên\s+)?tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Za-z]'?\s+lấy\s+(?:điểm\s+)?[A-Z](?:\s*,?\s*(?:sao cho|với)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
     // Dual opposite rays condensed: "trên (hai) tia đối của (hai) tia BC và CB lấy theo thứ tự hai điểm Q và R sao cho BQ = CR"
-    /trên\s+(?:hai\s+|2\s+)?tia đối\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:tia\s+)?[A-Z][A-Z]\s*(?:,|và)\s*(?:(?:tia đối\s+(?:của\s+)?)?(?:tia\s+)?)?[A-Z][A-Z]\s+(?:(?:lần lượt|theo thứ tự)\s+)?lấy\s+(?:(?:lần lượt|theo thứ tự)\s+)?(?:hai\s+|2\s+)?(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*(?:điểm\s+)?[A-Z](?:\s*,?\s*sao cho\s+[A-Z]{2}\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
+    /trên\s+(?:hai\s+|2\s+)?tia đối\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:tia\s+)?[A-Z][A-Za-z]'?\s*(?:,|và)\s*(?:(?:tia đối\s+(?:của\s+)?)?(?:tia\s+)?)?[A-Z][A-Za-z]'?\s+(?:(?:lần lượt|theo thứ tự)\s+)?lấy\s+(?:(?:lần lượt|theo thứ tự)\s+)?(?:hai\s+|2\s+)?(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*(?:điểm\s+)?[A-Z](?:\s*,?\s*(?:sao cho|với)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
     // Point-first dual opposite rays: "lấy Q trên tia đối của tia BC và R trên tia đối của tia CB sao cho BQ = CR"
-    /(?:lấy|cho)\s+(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Z]\s*(?:,|và)\s*(?:lấy\s+)?(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Z](?:\s*,?\s*sao cho\s+[A-Z]{2}\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
+    /(?:lấy|cho)\s+(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Za-z]'?\s*(?:,|và)\s*(?:lấy\s+)?(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?[A-Z][A-Za-z]'?(?:\s*,?\s*(?:sao cho|với)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
+    // Two points on the SAME ray/segment: "trên tia Ox lấy hai điểm A và B sao cho OA = 2cm, OB = 5cm"
+    /trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?[A-Z][A-Za-z]'?\s+lấy\s+(?:hai\s+|2\s+)?(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*(?:điểm\s+)?[A-Z](?:\s*,?\s*(?:sao cho|với|biết)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*(?:,|và)\s*[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?/gi,
     // Dual points on segments/rays: "trên cạnh/tia Ox lấy điểm A, trên cạnh/tia Oy lấy điểm B sao cho OA = OB"
-    /trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?[A-Z][A-Za-z]\s+lấy\s+(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?[A-Z][A-Za-z]\s+lấy\s+(?:điểm\s+)?[A-Z](?:\s*,?\s*sao cho\s+[A-Z]{2}\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*\d+(?:\.\d+)?\s*cm)?)?/gi,
+    /trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?[A-Z][A-Za-z]'?\s+lấy\s+(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?[A-Z][A-Za-z]'?\s+lấy\s+(?:điểm\s+)?[A-Z](?:\s*,?\s*(?:sao cho|với)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*\d+(?:\.\d+)?\s*cm)?)?/gi,
     // Dual points condensed: "trên hai cạnh/tia AB và AC lần lượt lấy hai điểm E và F sao cho AE = AF"
-    /trên\s+(?:hai\s+|2\s+)?(?:cạnh|đoạn thẳng|đoạn|tia)\s+[A-Z][A-Za-z]\s*(?:,|và)\s*(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?[A-Z][A-Za-z]\s+(?:(?:lần lượt|theo thứ tự)\s+)?lấy\s+(?:(?:lần lượt|theo thứ tự)\s+)?(?:hai\s+|2\s+)?(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*(?:điểm\s+)?[A-Z](?:\s*,?\s*sao cho\s+[A-Z]{2}\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*\d+(?:\.\d+)?\s*cm)?)?/gi,
+    /trên\s+(?:hai\s+|2\s+)?(?:cạnh|đoạn thẳng|đoạn|tia)\s+[A-Z][A-Za-z]'?\s*(?:,|và)\s*(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?[A-Z][A-Za-z]'?\s+(?:(?:lần lượt|theo thứ tự)\s+)?lấy\s+(?:(?:lần lượt|theo thứ tự)\s+)?(?:hai\s+|2\s+)?(?:điểm\s+)?[A-Z]\s*(?:,|và)\s*(?:điểm\s+)?[A-Z](?:\s*,?\s*(?:sao cho|với)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*\d+(?:\.\d+)?\s*cm)?)?/gi,
     // Point-first dual points: "lấy điểm E thuộc AB và điểm F thuộc AC sao cho AE = AF"
-    /(?:lấy|cho)\s+(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?[A-Z][A-Za-z]\s*(?:,|và)\s*(?:lấy\s+)?(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?[A-Z][A-Za-z](?:\s*,?\s*sao cho\s+[A-Z]{2}\s*=\s*(?:[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*\d+(?:\.\d+)?\s*cm)?)?/gi,
-    // Parallel through point cutting two sides: "qua M kẻ đường thẳng song song BC cắt AB tại D và cắt AC tại E"
-    /(?:qua|từ)\s+[A-Z]\s+(?:kẻ|vẽ)\s+(?:đường(?:\s+thẳng)?\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng)\s+)?[A-Z]{2}[^.;?!]*?cắt\s+(?:hai\s+cạnh\s+)?[A-Z]{2}\s+(?:tại\s+[A-Z]\s*(?:,|và)\s*(?:cắt\s+)?[A-Z]{2}\s+tại\s+[A-Z]|(?:,|và)\s*[A-Z]{2}\s+(?:lần lượt\s+)?tại\s+[A-Z]\s*(?:,|và)\s*[A-Z])/gi,
+    /(?:lấy|cho)\s+(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?[A-Z][A-Za-z]'?\s*(?:,|và)\s*(?:lấy\s+)?(?:điểm\s+)?[A-Z]\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?[A-Z][A-Za-z]'?(?:\s*,?\s*(?:sao cho|với)\s+[A-Z]{2}\s*=\s*(?:(?:\d+(?:\.\d+)?\s*)?[A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*\d+(?:\.\d+)?\s*cm)?)?/gi,
+    // Parallel or perpendicular through point cutting two sides/rays
+    /(?:(?:kẻ|vẽ|dựng)\s+)?(?:đường(?:\s+thẳng)?\s+)?(?:(?:đi\s+)?(?:qua|từ)\s+[A-Z]\s*(?:và\s+)?)(?:(?:kẻ|vẽ|hạ)\s+)?(?:đường(?:\s+thẳng)?\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*|vuông góc\s+(?:với\s+)?|⊥\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?[A-Z][A-Za-z]'?[^.;?!]*?cắt\s+(?:(?:hai\s+)?(?:cạnh|tia|đường thẳng)\s+)?[A-Z][A-Za-z]'?\s*(?:tại\s+[A-Z]\s*(?:,|và)\s*(?:cắt\s+)?(?:(?:cạnh|tia|đường thẳng)\s+)?[A-Z][A-Za-z]'?\s+tại\s+[A-Z]|(?:,|và)\s*(?:(?:cạnh|tia|đường thẳng)\s+)?[A-Z][A-Za-z]'?\s+(?:lần lượt\s+)?tại\s+[A-Z]\s*(?:,|và)\s*[A-Z])/gi,
     // Two intersecting bisectors in one clause: "tia phân giác của góc B và tia phân giác của góc C cắt nhau tại I"
-    /(?:tia\s+|đường\s+)?phân giác(?:\s+trong)?(?:\s+của)?(?:\s+hai|\s+2)?(?:\s+góc|\s*∠)?\s+[A-Za-zÂÊÔÎÛ\u0302]{1,4}\s*(?:,|và)\s*(?:(?:tia|đường)\s+phân giác(?:\s+trong)?\s+)?(?:của\s+)?(?:góc\s+|∠\s*)?[A-Za-zÂÊÔÎÛ\u0302]{1,4}\s+(?:cắt nhau|giao nhau)\s+tại\s+[A-Z]/gi,
+    /(?:tia\s+|đường\s+)?phân giác(?:\s+trong)?(?:\s+của)?(?:\s+hai|\s+2)?(?:\s+góc|\s*∠)?\s+[A-Za-zÂÊÔÎÛ\u0302']{1,4}\s*(?:,|và)\s*(?:(?:tia|đường)\s+phân giác(?:\s+trong)?\s+)?(?:của\s+)?(?:góc\s+|∠\s*)?[A-Za-zÂÊÔÎÛ\u0302']{1,4}\s+(?:cắt nhau|giao nhau)\s+tại\s+[A-Z]/gi,
     // Transversal cutting two lines: "cắt a tại A và cắt b tại B"
-    /cắt\s+[a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9])\s+tại\s+[A-Z]\s*(?:,|và)\s*(?:cắt\s+)?[a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9])\s+tại\s+[A-Z]/gi,
+    /cắt\s+[a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?\s+tại\s+[A-Z]\s*(?:,|và)\s*(?:cắt\s+)?[a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?\s+tại\s+[A-Z]/gi,
   ];
 
   for (const re of pairedPatterns) {
@@ -100,7 +107,7 @@ function splitByConstructionCommas(sentence: string): string[] {
   let start = 0;
 
   const triggerAfterComma =
-    /^\s*(?:__PAIRED_\d+__|(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|biết|cho\s+biết|chứng\s+minh|cm|tính|so\s+sánh|tìm|hỏi)(?![A-Za-zÀ-ỹ])|trên\s+(?:cạnh|đoạn|tia|đường|hai|2)|(?:qua|từ)\s+(?:điểm\s+)?[A-Z]|tại\s+(?:điểm\s+)?[A-Z]\s+(?:kẻ|vẽ|hạ|dựng)|tia\s+đối(?![A-Za-zÀ-ỹ])|(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|dường\s+th[ăằắẳẵặaàáảãạ]ng|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh)\s+(?:(?:đi\s+)?qua\s+(?:điểm\s+)?[A-Z]|(?:vuông\s+góc|song\s+song|⊥|\/\/)|[A-Za-z0-9']+\s*(?:(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song)|đi\s+qua|qua\s+[A-Z]|là(?![A-Za-zÀ-ỹ])))|đường\s+trung\s+trực|trung\s+trực|(?:tia|đường)\s+phân\s+giác|phân\s+giác|đường\s+cao|(?:đường\s+)?trung\s+tuyến|(?:hai|các|2)\s+(?:đường|tia|đoạn)|chúng\s+(?:cắt|giao)|điểm\s+[A-Z]\s+(?:là|thuộc|nằm|∈)|[A-Z]\s+(?:là\s+(?:trung\s+điểm|giao\s+điểm|hình\s+chiếu|một\s+điểm|điểm)|thuộc(?![A-Za-zÀ-ỹ])|nằm\s+(?:trên|trong)|∈)|[A-Z][A-Za-z]\s*(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song)|[a-z]\s*(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song))/i;
+    /^\s*(?:__PAIRED_\d+__|(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|biết|cho\s+biết|chứng\s+minh|chứng\s+tỏ|cm|tính|so\s+sánh|tìm|hỏi|xác\s+định|giải\s+thích)(?![A-Za-zÀ-ỹ])|(?:rồi|sau\s+đó|đồng\s+thời|từ\s+đó)\s+|trên\s+(?:cạnh|đoạn|tia|đường|hai|2|cùng)|(?:qua|từ)\s+(?:điểm\s+)?[A-Z]|tại\s+(?:điểm\s+)?[A-Z]\s+(?:kẻ|vẽ|hạ|dựng)|tia\s+đối(?![A-Za-zÀ-ỹ])|(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|dường\s+th[ăằắẳẵặaàáảãạ]ng|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh)\s+(?:(?:đi\s+)?qua\s+(?:điểm\s+)?[A-Z]|(?:vuông\s+góc|song\s+song|⊥|\/\/)|[A-Za-z0-9']+\s*(?:(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song)|đi\s+qua|qua\s+[A-Z]|là(?![A-Za-zÀ-ỹ])))|đường\s+trung\s+trực|trung\s+trực|(?:tia|đường)\s+phân\s+giác|phân\s+giác|đường\s+cao|(?:đường\s+)?trung\s+tuyến|(?:hai|các|2)\s+(?:đường|tia|đoạn)|chúng\s+(?:cắt|giao)|điểm\s+[A-Z]\s+(?:là|thuộc|nằm|∈|đối\s+xứng)|[A-Z]\s+(?:là\s+(?:trung\s+điểm|giao\s+điểm|hình\s+chiếu|trọng\s+tâm|trực\s+tâm|tâm\s+đường\s+tròn|điểm\s+đối\s+xứng|một\s+điểm|điểm)|thuộc(?![A-Za-zÀ-ỹ])|nằm\s+(?:trên|trong|giữa)|đối\s+xứng|∈)|[A-Z][A-Za-z]'?\s*(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song)|[a-z]\s*(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song))/i;
 
   const conjMatchAt = (str: string, pos: number): { len: number; rest: string } | null => {
     const slice = str.slice(pos);
@@ -111,7 +118,7 @@ function splitByConstructionCommas(sentence: string): string[] {
 
   // Stricter trigger after conjunctions ("và", "rồi", ...) so noun pairs like "EH và FK" or "AB và AC" are NEVER split
   const triggerAfterConj =
-    /^(?:__PAIRED_\d+__|(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|biết|cho\s+biết|chứng\s+minh|cm|tính|so\s+sánh|tìm)(?![A-Za-zÀ-ỹ])|trên\s+(?:cạnh|đoạn|tia|đường|hai|2)|(?:qua|từ)\s+(?:điểm\s+)?[A-Z]|tại\s+(?:điểm\s+)?[A-Z]\s+(?:kẻ|vẽ|hạ|dựng)|tia\s+đối(?![A-Za-zÀ-ỹ])|(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|dường\s+th[ăằắẳẵặaàáảãạ]ng|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh)\s+(?:(?:đi\s+)?qua\s+(?:điểm\s+)?[A-Z]|(?:vuông\s+góc|song\s+song|⊥|\/\/)|[A-Za-z0-9']+\s*(?:(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song)|đi\s+qua|qua\s+[A-Z]))|(?:tia|đường)\s+phân\s+giác(?:\s+trong)?\s+(?:[A-Z][A-Za-z]|của)[^,.;]*?(?:cắt|là|tại)|đường\s+trung\s+trực[^,.;]*?(?:cắt|tại)|(?:hai|các|2)\s+(?:đường|tia|đoạn)[^,.;]*?(?:cắt|giao)|chúng\s+(?:cắt|giao)|điểm\s+[A-Z]\s+(?:là|thuộc|nằm|∈)|[A-Z]\s+(?:là\s+(?:trung\s+điểm|giao\s+điểm|hình\s+chiếu|một\s+điểm|điểm)|thuộc(?![A-Za-zÀ-ỹ])|nằm\s+(?:trên|trong)|∈)|[A-Z][A-Za-z]\s*(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song))/i;
+    /^(?:__PAIRED_\d+__|(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|biết|cho\s+biết|chứng\s+minh|chứng\s+tỏ|cm|tính|so\s+sánh|tìm|xác\s+định)(?![A-Za-zÀ-ỹ])|trên\s+(?:cạnh|đoạn|tia|đường|hai|2|cùng)|(?:qua|từ)\s+(?:điểm\s+)?[A-Z]|tại\s+(?:điểm\s+)?[A-Z]\s+(?:kẻ|vẽ|hạ|dựng)|tia\s+đối(?![A-Za-zÀ-ỹ])|(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|dường\s+th[ăằắẳẵặaàáảãạ]ng|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh)\s+(?:(?:đi\s+)?qua\s+(?:điểm\s+)?[A-Z]|(?:vuông\s+góc|song\s+song|⊥|\/\/)|[A-Za-z0-9']+\s*(?:(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song)|đi\s+qua|qua\s+[A-Z]))|(?:tia|đường)\s+phân\s+giác(?:\s+trong)?\s+(?:[A-Z][A-Za-z]|của)[^,.;]*?(?:cắt|là|tại)|đường\s+trung\s+trực[^,.;]*?(?:cắt|tại)|(?:hai|các|2)\s+(?:đường|tia|đoạn)[^,.;]*?(?:cắt|giao)|chúng\s+(?:cắt|giao)|điểm\s+[A-Z]\s+(?:là|thuộc|nằm|∈|đối\s+xứng)|[A-Z]\s+(?:là\s+(?:trung\s+điểm|giao\s+điểm|hình\s+chiếu|trọng\s+tâm|trực\s+tâm|tâm\s+đường\s+tròn|điểm\s+đối\s+xứng|một\s+điểm|điểm)|thuộc(?![A-Za-zÀ-ỹ])|nằm\s+(?:trên|trong|giữa)|đối\s+xứng|∈)|[A-Z][A-Za-z]'?\s*(?:kéo\s+dài\s+)?(?:⊥|\/\/|cắt|∩|vuông\s+góc|song\s+song))/i;
 
   for (let i = 0; i < masked.length; i++) {
     const ch = masked[i];
@@ -154,7 +161,7 @@ function splitByConstructionCommas(sentence: string): string[] {
 }
 
 const CONCLUSION_START_RE =
-  /^(?:(?:hãy\s+)?(?:chứng\s+minh|cm\b|tính\b|so\s+sánh\b|tìm\b|hỏi\b|xác\s+định\b|chỉ\s+ra\b|giải\s+thích\b|vì\s+sao\b|tại\s+sao\b|suy\s+ra\b))/i;
+  /^(?:(?:hãy\s+)?(?:chứng\s+minh|chứng\s+tỏ|cm\b|tính\b|so\s+sánh\b|tìm\b|hỏi\b|xác\s+định\b|chỉ\s+ra\b|giải\s+thích\b|vì\s+sao\b|tại\s+sao\b|suy\s+ra\b))/i;
 
 const CONCLUSION_QUESTION_RE =
   /(?:là\s+(?:tam\s+giác|hình|góc|đường(?:\s+\S+)?)\s+gì(?![A-Za-zÀ-ỹ])|có\s+phải\s+là(?![A-Za-zÀ-ỹ])|có\s+(?:bằng\s+nhau|song\s+song|vuông\s+góc|thẳng\s+hàng|cân|đều|vuông|là)\b[^.!?]*không(?![A-Za-zÀ-ỹ])|bằng\s+bao\s+nhiêu(?![A-Za-zÀ-ỹ])|bao\s+nhiêu\s+độ(?![A-Za-zÀ-ỹ]))/i;
@@ -162,7 +169,7 @@ const CONCLUSION_QUESTION_RE =
 const isConclusionClause = (text: string): boolean =>
   CONCLUSION_START_RE.test(text) || CONCLUSION_QUESTION_RE.test(text);
 
-const PART_MARKER_RE = /^(?:(?:câu|ý)\s+)?([a-e])\s*[).:]\s*(.+)$/i;
+const PART_MARKER_RE = /^(?:(?:câu|ý)\s+)?([a-e])\s*[).:/]\s*(.+)$/i;
 
 interface ParsedClause {
   text: string;
@@ -175,22 +182,26 @@ interface ParsedClause {
  * soft line breaks inside sentences, and properly separating hypotheses inside multi-part questions a), b), c), d).
  */
 function splitIntoClauses(normalizedText: string): ParsedClause[] {
-  // Strip leading exercise numbering like "Bài 1:" or "Câu 2."
-  const cleanedTop = normalizedText.replace(/^(?:bài|câu)\s*\d+\s*[:.)]\s*/i, '');
+  // Strip leading exercise numbering ("Bài 1:", "Câu 2.") and harmless worksheet wrapper preambles
+  const cleanedTop = normalizedText
+    .replace(/^(?:bài|câu)\s*(?:tập\s*)?\d+\s*[:.)/]\s*/i, '')
+    .replace(
+      /^(?:quan\s+sát\s+hình\s+vẽ(?:\s+(?:bên|sau|dưới\s+đây))?|cho\s+hình\s+vẽ(?:\s+(?:bên|sau|dưới\s+đây))?|vẽ\s+hình\s+(?:và\s+ghi\s+GT\s*,?\s*KL(?:\s+(?:cho|của)\s+bài\s+toán\s+sau)?|theo\s+yêu\s+cầu\s+sau)?)\s*(?:[:,]\s*(?:biết(?:\s+rằng)?|có)?|\s+(?:biết(?:\s+rằng)?|có))\s+/i,
+      ''
+    );
 
-  // Merge soft line breaks inside a sentence (e.g. "Kẻ NA vuông góc với\nOx (A ∈ Ox), NB vuông góc với Oy\n(B ∈ Oy)")
-  // while preserving genuine sentence/sub-question line breaks.
+  // Merge soft line breaks inside a sentence while preserving genuine sentence/sub-question line breaks.
   const rawLines = cleanedTop
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+    .map((l) => l.replace(/^[-•*+]\s+/, '').trim())
+    .filter((l) => l.length > 0 && !/^(?:vẽ\s+hình|hình\s+vẽ)\s*[:.]?$/i.test(l));
   const mergedLines: string[] = [];
   const trailingIncompleteRe =
     /(?:với|của|tại|thuộc|trên|trong|ngoài|là|và|hoặc|từ|qua|kẻ|vẽ|hạ|lấy|nối|cho|gọi|góc|tia|đoạn(?:\s+thẳng)?|cạnh|đường(?:\s+thẳng)?|sao\s+cho|cắt|bằng|song\s+song|vuông\s+góc|phân\s+giác|trung\s+điểm|trung\s+trực|trung\s+tuyến|[,=⊥<>+\-]|\/\/)$/i;
-  const subQuestionStartRe = /^(?:(?:câu|ý|bài)\s+[a-e0-9]|[a-e]\s*[).:]|\d+\s*[).:])\s*/i;
+  const subQuestionStartRe = /^(?:(?:câu|ý|bài)\s+[a-e0-9]|[a-e]\s*[).:/]|\d+\s*[).:/])\s*/i;
   const newSentenceStartRe =
-    /^(?:(?:cho|gọi|kẻ|vẽ|hạ|lấy|trên|qua|từ|nối|biết|chứng\s+minh|cm|tính|so\s+sánh|tìm|hỏi|vì\s+sao|tại\s+sao|tia\s+phân\s+giác)(?![A-Za-zÀ-ỹ])|đường\s+)/i;
+    /^(?:(?:cho|gọi|kẻ|vẽ|hạ|lấy|trên|qua|từ|nối|biết|chứng\s+minh|chứng\s+tỏ|cm|tính|so\s+sánh|tìm|hỏi|vì\s+sao|tại\s+sao|tia\s+phân\s+giác)(?![A-Za-zÀ-ỹ])|đường\s+)/i;
 
   for (const line of rawLines) {
     if (mergedLines.length === 0) {
@@ -216,10 +227,12 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
     .replace(/(\d)\.(\d)/g, '$1__DEC__$2')
     // Protect semicolons inside parentheses like (O; OA)
     .replace(/\([^()]*\)/g, (m) => m.replace(/;/g, '__SEMI__'))
-    // Put inline sub-question markers a) b) c) d) onto new lines
-    .replace(/(^|\s)((?:(?:câu|ý)\s+)?[a-e]\))\s+/gi, '\n$2 ')
-    // Protect line-start sub-question dots like "a. Chứng minh..." so "." doesn't split "a" alone
-    .replace(/(^|\n)\s*((?:(?:câu|ý)\s+)?[a-e])\.\s+(?=[A-ZÀ-Ỹ△])/gi, '$1$2__PARTDOT__ ');
+    // Put inline sub-question markers a) b) c) d) or a/ b/ onto new lines
+    .replace(/(^|\s)((?:(?:câu|ý)\s+)?[a-e][)/])\s+/gi, '\n$2 ')
+    // Protect sub-question dots like "a. Chứng minh..." (at line start or after punctuation)
+    .replace(/(^|\n|[.;?!]\s+)((?:(?:câu|ý)\s+)?[a-e])\.\s+(?=[A-ZÀ-Ỹ△])/gi, (_m, pre: string, mark: string) =>
+      `${pre.includes('\n') || pre === '' ? pre : `${pre}\n`}${mark}__PARTDOT__ `
+    );
 
   const rawSentences = protectedText
     .split(/(?:[.!?\n;])+/g)
@@ -235,22 +248,32 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
   const clauses: ParsedClause[] = [];
 
   const splitDualPointsOnSegments = (text: string): string[] | null => {
+    const segTok = "([A-Z])([A-Za-z]'?)";
+    const eqVal = "((?:\\d+(?:\\.\\d+)?\\s*)?[A-Z]{2}|\\d+(?:\\.\\d+)?\\s*cm)";
     // Pattern A: "Lấy điểm E thuộc AB và điểm F thuộc AC sao cho AE = AF"
-    // Also supports "Lấy E ∈ AB, F ∈ AC sao cho BE = CF"
     const mA = text.match(
-      /^(?:lấy|cho)\s+(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Z])\s*(?:,|và)\s*(?:lấy\s+)?(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Z])(?:\s*,?\s*sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(\d+(?:\.\d+)?\s*cm))?)?$/i
+      new RegExp(
+        `^(?:lấy|cho)\\s+(?:điểm\\s+)?([A-Z])\\s+(?:trên|thuộc|nằm trên|∈)\\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\\s+)?${segTok}\\s*(?:,|và)\\s*(?:lấy\\s+)?(?:điểm\\s+)?([A-Z])\\s+(?:trên|thuộc|nằm trên|∈)\\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\\s+)?${segTok}(?:\\s*,?\\s*(?:sao cho|với)\\s+([A-Z]{2})\\s*=\\s*${eqVal}(?:\\s*=\\s*(\\d+(?:\\.\\d+)?\\s*cm))?)?$`,
+        'i'
+      )
     );
     // Pattern B: "Trên hai cạnh AB và AC lần lượt lấy hai điểm E và F sao cho AE = AF"
     const mB = !mA
       ? text.match(
-          /^trên\s+(?:hai\s+|2\s+)?(?:cạnh|đoạn thẳng|đoạn|tia)\s+([A-Z])([A-Z])\s*(?:,|và)\s*(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?([A-Z])([A-Z])\s+(?:lần lượt\s+)?lấy\s+(?:hai\s+|2\s+)?(?:điểm\s+)?([A-Z])\s*(?:,|và)\s*(?:điểm\s+)?([A-Z])(?:\s*,?\s*sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(\d+(?:\.\d+)?\s*cm))?)?$/i
+          new RegExp(
+            `^trên\\s+(?:hai\\s+|2\\s+)?(?:cạnh|đoạn thẳng|đoạn|tia)\\s+${segTok}\\s*(?:,|và)\\s*(?:(?:cạnh|đoạn thẳng|đoạn|tia)\\s+)?${segTok}\\s+(?:lần lượt\\s+)?lấy\\s+(?:hai\\s+|2\\s+)?(?:điểm\\s+)?([A-Z])\\s*(?:,|và)\\s*(?:điểm\\s+)?([A-Z])(?:\\s*,?\\s*(?:sao cho|với)\\s+([A-Z]{2})\\s*=\\s*${eqVal}(?:\\s*=\\s*(\\d+(?:\\.\\d+)?\\s*cm))?)?$`,
+            'i'
+          )
         )
       : null;
     // Pattern C: "Trên cạnh AB lấy điểm E, trên cạnh AC lấy điểm F sao cho AE = AF"
     const mC =
       !mA && !mB
         ? text.match(
-            /^trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?([A-Z])([A-Z])\s+lấy\s+(?:điểm\s+)?([A-Z])\s*(?:,|và)\s*trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\s+)?([A-Z])([A-Z])\s+lấy\s+(?:điểm\s+)?([A-Z])(?:\s*,?\s*sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*(\d+(?:\.\d+)?\s*cm))?)?$/i
+            new RegExp(
+              `^trên\\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\\s+)?${segTok}\\s+lấy\\s+(?:điểm\\s+)?([A-Z])\\s*(?:,|và)\\s*trên\\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia)\\s+)?${segTok}\\s+lấy\\s+(?:điểm\\s+)?([A-Z])(?:\\s*,?\\s*(?:sao cho|với)\\s+([A-Z]{2})\\s*=\\s*${eqVal}(?:\\s*=\\s*(\\d+(?:\\.\\d+)?\\s*cm))?)?$`,
+              'i'
+            )
           )
         : null;
 
@@ -266,56 +289,97 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
     const rhs = mA ? mA[8] : mB ? mB[8] : mC![8];
     const eqCm = mA ? mA[9] : mB ? mB[9] : mC![9];
 
+    const s1Kind = /^[a-z]/.test(s1b) ? 'tia' : 'cạnh';
+    const s2Kind = /^[a-z]/.test(s2b) ? 'tia' : 'cạnh';
+
     if (lhs && rhs) {
-      // Handle "AE = AF = 2cm"
       if (eqCm) {
         return [
-          `Lấy điểm ${p1} thuộc cạnh ${s1a}${s1b} sao cho ${lhs} = ${eqCm}`,
-          `Lấy điểm ${p2} thuộc cạnh ${s2a}${s2b} sao cho ${rhs} = ${lhs}`,
+          `Lấy điểm ${p1} thuộc ${s1Kind} ${s1a}${s1b} sao cho ${lhs} = ${eqCm}`,
+          `Lấy điểm ${p2} thuộc ${s2Kind} ${s2a}${s2b} sao cho ${rhs} = ${lhs}`,
         ];
       }
-      // Handle "AE = 2cm" (single cm constraint)
       if (/cm/i.test(rhs)) {
         if (lhs.includes(p2) && !lhs.includes(p1)) {
           return [
-            `Lấy điểm ${p1} thuộc cạnh ${s1a}${s1b}`,
-            `Lấy điểm ${p2} thuộc cạnh ${s2a}${s2b} sao cho ${lhs} = ${rhs}`,
+            `Lấy điểm ${p1} thuộc ${s1Kind} ${s1a}${s1b}`,
+            `Lấy điểm ${p2} thuộc ${s2Kind} ${s2a}${s2b} sao cho ${lhs} = ${rhs}`,
           ];
         }
         return [
-          `Lấy điểm ${p1} thuộc cạnh ${s1a}${s1b} sao cho ${lhs} = ${rhs}`,
-          `Lấy điểm ${p2} thuộc cạnh ${s2a}${s2b}`,
+          `Lấy điểm ${p1} thuộc ${s1Kind} ${s1a}${s1b} sao cho ${lhs} = ${rhs}`,
+          `Lấy điểm ${p2} thuộc ${s2Kind} ${s2a}${s2b}`,
         ];
       }
-      // Standard equal pair like "AE = AF" or "BE = CF": place p1 freely on first segment, then p2 equal on second!
       return [
-        `Lấy điểm ${p1} thuộc cạnh ${s1a}${s1b}`,
-        `Lấy điểm ${p2} thuộc cạnh ${s2a}${s2b} sao cho ${lhs} = ${rhs}`,
+        `Lấy điểm ${p1} thuộc ${s1Kind} ${s1a}${s1b}`,
+        `Lấy điểm ${p2} thuộc ${s2Kind} ${s2a}${s2b} sao cho ${lhs} = ${rhs}`,
       ];
     }
 
     return [
-      `Lấy điểm ${p1} thuộc cạnh ${s1a}${s1b}`,
-      `Lấy điểm ${p2} thuộc cạnh ${s2a}${s2b}`,
+      `Lấy điểm ${p1} thuộc ${s1Kind} ${s1a}${s1b}`,
+      `Lấy điểm ${p2} thuộc ${s2Kind} ${s2a}${s2b}`,
     ];
   };
 
+  const splitSameRayTwoPoints = (text: string): string[] | null => {
+    const m = text.match(
+      /^trên\s+(?:(tia|cạnh|đoạn thẳng|đoạn|đường thẳng)\s+)?([A-Z][A-Za-z]'?)\s+lấy\s+(?:hai\s+|2\s+)?(?:điểm\s+)?([A-Z])\s*(?:,|và)\s*(?:điểm\s+)?([A-Z])(?:\s*,?\s*(?:sao cho|với|biết)\s+(.+))?$/i
+    );
+    if (!m) return null;
+    const kind = m[1] || (/^[A-Z][a-z]/.test(m[2]) ? 'tia' : 'đoạn');
+    const target = m[2];
+    const p1 = m[3];
+    const p2 = m[4];
+    if (p1 === p2) return null;
+    const condRaw = m[5]?.trim();
+    if (!condRaw) {
+      return [`Trên ${kind} ${target} lấy điểm ${p1}`, `Trên ${kind} ${target} lấy điểm ${p2}`];
+    }
+    const conds = condRaw.split(/\s*(?:,|và|;)\s*/i).map((c) => c.trim()).filter(Boolean);
+    const c1 = conds.find((c) => new RegExp(p1).test(c) && !new RegExp(p2).test(c));
+    const c2 = conds.find((c) => new RegExp(p2).test(c) && !new RegExp(p1).test(c));
+    const cBoth = conds.find((c) => new RegExp(p1).test(c) && new RegExp(p2).test(c));
+    const out: string[] = [];
+    out.push(c1 ? `Trên ${kind} ${target} lấy điểm ${p1} sao cho ${c1}` : `Trên ${kind} ${target} lấy điểm ${p1}`);
+    if (c2) {
+      out.push(`Trên ${kind} ${target} lấy điểm ${p2} sao cho ${c2}`);
+    } else if (cBoth) {
+      out.push(`Trên ${kind} ${target} lấy điểm ${p2} sao cho ${cBoth}`);
+    } else {
+      out.push(`Trên ${kind} ${target} lấy điểm ${p2}`);
+    }
+    return out;
+  };
+
   const splitDualOppositeRays = (text: string): string[] | null => {
+    const segTok = "([A-Z])([A-Za-z]'?)";
+    const eqVal = "((?:\\d+(?:\\.\\d+)?\\s*)?[A-Z]{2}|\\d+(?:\\.\\d+)?\\s*cm)";
     // Pattern 1: "Trên tia đối của tia BC lấy điểm Q và trên tia đối của tia CB lấy điểm R sao cho BQ = CR"
     const m1 = text.match(
-      /^trên\s+tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Z])\s+lấy\s+(?:điểm\s+)?([A-Z])(?:\s+bất\s+k[ìỳ])?\s*(?:,|và)\s*(?:trên\s+)?tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Z])\s+lấy\s+(?:điểm\s+)?([A-Z])(?:\s*,?\s*sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?$/i
+      new RegExp(
+        `^trên\\s+tia đối\\s+(?:của\\s+)?(?:tia\\s+)?${segTok}\\s+lấy\\s+(?:điểm\\s+)?([A-Z])(?:\\s+bất\\s+k[ìỳ])?\\s*(?:,|và)\\s*(?:trên\\s+)?tia đối\\s+(?:của\\s+)?(?:tia\\s+)?${segTok}\\s+lấy\\s+(?:điểm\\s+)?([A-Z])(?:\\s*,?\\s*(?:sao cho|với)\\s+([A-Z]{2})\\s*=\\s*${eqVal}(?:\\s*=\\s*${eqVal})?)?$`,
+        'i'
+      )
     );
     // Pattern 2: "Trên (hai) tia đối của (hai) tia BC và (tia) CB lấy theo thứ tự / lần lượt (hai) điểm Q và R sao cho BQ = CR"
     const m2 = !m1
       ? text.match(
-          /^trên\s+(?:hai\s+|2\s+)?tia đối\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:tia\s+)?([A-Z])([A-Z])\s*(?:,|và)\s*(?:(?:tia đối\s+(?:của\s+)?)?(?:tia\s+)?)?([A-Z])([A-Z])\s+(?:(?:lần lượt|theo thứ tự)\s+)?lấy\s+(?:(?:lần lượt|theo thứ tự)\s+)?(?:hai\s+|2\s+)?(?:điểm\s+)?([A-Z])\s*(?:,|và)\s*(?:điểm\s+)?([A-Z])(?:\s*,?\s*sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?$/i
+          new RegExp(
+            `^trên\\s+(?:hai\\s+|2\\s+)?tia đối\\s+(?:của\\s+)?(?:hai\\s+|2\\s+)?(?:tia\\s+)?${segTok}\\s*(?:,|và)\\s*(?:(?:tia đối\\s+(?:của\\s+)?)?(?:tia\\s+)?)?${segTok}\\s+(?:(?:lần lượt|theo thứ tự)\\s+)?lấy\\s+(?:(?:lần lượt|theo thứ tự)\\s+)?(?:hai\\s+|2\\s+)?(?:điểm\\s+)?([A-Z])\\s*(?:,|và)\\s*(?:điểm\\s+)?([A-Z])(?:\\s*,?\\s*(?:sao cho|với)\\s+([A-Z]{2})\\s*=\\s*${eqVal}(?:\\s*=\\s*${eqVal})?)?$`,
+            'i'
+          )
         )
       : null;
     // Pattern 3: "Lấy điểm Q trên tia đối của tia BC và điểm R trên tia đối của tia CB sao cho BQ = CR"
     const m3 =
       !m1 && !m2
         ? text.match(
-            /^(?:lấy|cho)\s+(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Z])\s*(?:,|và)\s*(?:lấy\s+)?(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Z])(?:\s*,?\s*sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)(?:\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm))?)?$/i
+            new RegExp(
+              `^(?:lấy|cho)\\s+(?:điểm\\s+)?([A-Z])\\s+(?:trên|thuộc|nằm trên|∈)\\s+tia đối\\s+(?:của\\s+)?(?:tia\\s+)?${segTok}\\s*(?:,|và)\\s*(?:lấy\\s+)?(?:điểm\\s+)?([A-Z])\\s+(?:trên|thuộc|nằm trên|∈)\\s+tia đối\\s+(?:của\\s+)?(?:tia\\s+)?${segTok}(?:\\s*,?\\s*(?:sao cho|với)\\s+([A-Z]{2})\\s*=\\s*${eqVal}(?:\\s*=\\s*${eqVal})?)?$`,
+              'i'
+            )
           )
         : null;
 
@@ -333,7 +397,6 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
 
     if (lhs && rhs) {
       if (eq3) {
-        // e.g. "BQ = CR = 2cm" or "BQ = CR = AB"
         const segForP1 = lhs.includes(p1) ? lhs : rhs;
         const segForP2 = lhs.includes(p2) ? lhs : rhs;
         return [
@@ -353,7 +416,6 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
           `Trên tia đối của tia ${r2a}${r2b} lấy điểm ${p2}`,
         ];
       }
-      // Equal pair like "BQ = CR" or "CR = BQ": place p1 freely on ray 1, then p2 equal on ray 2!
       const orderedEq = lhs.includes(p2) ? `${lhs} = ${rhs}` : `${rhs} = ${lhs}`;
       return [
         `Trên tia đối của tia ${r1a}${r1b} lấy điểm ${p1}`,
@@ -367,18 +429,98 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
     ];
   };
 
+  const splitHalfPlaneRays = (text: string): string[] | null => {
+    const m2 = text.match(
+      /^(?:trên\s+(?:cùng\s+)?(?:một\s+)?)?nửa\s+mặt\s+phẳng[^,;]*?bờ[^,;]*?(?:tia\s+)?([A-Z])([a-z]'?)(?:\s*,?\s*(?:ta\s+)?)?(?:vẽ|kẻ|dựng)\s+(?:hai\s+|2\s+)?tia\s+(?:[A-Z])([a-z]'?)\s*(?:,|và)\s*(?:tia\s+)?(?:[A-Z])([a-z]'?)(?:\s*,?\s*(?:sao cho|biết|với)\s+(.+))?$/i
+    );
+    if (m2) {
+      const v = m2[1];
+      const baseRay = m2[2];
+      const rayA = m2[3];
+      const rayB = m2[4];
+      const tail = m2[5]?.trim();
+      if (!tail) {
+        return [`Vẽ góc ${baseRay}${formatAngleHat(v)}${rayA}`, `Vẽ tia ${v}${rayB} cùng phía ${v}${rayA}`];
+      }
+      const meas = extractAngleMeasurements(tail);
+      if (meas.length >= 2) {
+        const ang1 = meas[0];
+        const ang2 = meas[1];
+        const s1 = stripHat(ang1.raw);
+        const s2 = stripHat(ang2.raw);
+        // Find which angle mentions rayA or rayB so ordering is natural
+        const firstUsesBaseAndA =
+          s1.length === 3 && ((s1[0] === baseRay && s1[2] === rayA) || (s1[2] === baseRay && s1[0] === rayA));
+        const firstUsesBaseAndB =
+          s1.length === 3 && ((s1[0] === baseRay && s1[2] === rayB) || (s1[2] === baseRay && s1[0] === rayB));
+        if (firstUsesBaseAndA) {
+          return [
+            `Vẽ góc ${ang1.label} = ${ang1.degrees}°`,
+            `Vẽ tia ${v}${rayB} cùng phía ${v}${rayA} sao cho ${ang2.label} = ${ang2.degrees}°`,
+          ];
+        }
+        if (firstUsesBaseAndB) {
+          return [
+            `Vẽ góc ${ang1.label} = ${ang1.degrees}°`,
+            `Vẽ tia ${v}${rayA} cùng phía ${v}${rayB} sao cho ${ang2.label} = ${ang2.degrees}°`,
+          ];
+        }
+        const newR2 = s2.includes(rayB) ? rayB : rayA;
+        const prevR = newR2 === rayB ? rayA : rayB;
+        return [
+          `Vẽ góc ${ang1.label} = ${ang1.degrees}°`,
+          `Vẽ tia ${v}${newR2} cùng phía ${v}${prevR} sao cho ${ang2.label} = ${ang2.degrees}°`,
+        ];
+      }
+      if (meas.length === 1) {
+        const ang1 = meas[0];
+        const s1 = stripHat(ang1.raw);
+        const otherRay = s1.includes(rayA) ? rayB : rayA;
+        return [
+          `Vẽ góc ${ang1.label} = ${ang1.degrees}°`,
+          `Vẽ tia ${v}${otherRay} cùng phía ${v}${otherRay === rayB ? rayA : rayB}`,
+        ];
+      }
+    }
+
+    const m1 = text.match(
+      /^(?:trên\s+(?:cùng\s+)?(?:một\s+)?)?nửa\s+mặt\s+phẳng[^,;]*?bờ[^,;]*?(?:tia\s+)?([A-Z])([a-z]'?)(?:\s*,?\s*(?:ta\s+)?)?(?:vẽ|kẻ|dựng)\s+tia\s+([A-Z])([a-z]'?)(?:\s*,?\s*(?:sao cho|biết|với)\s+(.+))?$/i
+    );
+    if (m1) {
+      const v = m1[1];
+      const baseRay = m1[2];
+      const newRay = m1[4];
+      const tail = m1[5]?.trim();
+      const meas = tail ? extractAngleMeasurements(tail) : [];
+      if (meas.length >= 1) {
+        return [`Vẽ tia ${v}${newRay} với ${v}${baseRay} sao cho ${meas[0].label} = ${meas[0].degrees}°`];
+      }
+      return [`Vẽ góc ${baseRay}${formatAngleHat(v)}${newRay}`];
+    }
+
+    return null;
+  };
+
   const splitStandaloneAngleCompound = (text: string): string[] | null => {
     const plain = stripAngleHats(text);
     const m = plain.match(
-      /^((?:[Cc]ho|[Vv]ẽ|[Dd]ựng)\s+(?:góc\s+(?:(?:nhọn|tù|vuông|bẹt)\s+)?|(?:∠\s*)?)[a-zA-Z][A-Z][a-zA-Z](?:\s+(?:nhọn|tù|vuông|bẹt|khác\s+góc\s+bẹt))?(?:\s*(?:=|có\s+số\s+đo(?:\s+bằng)?|bằng)\s*\d+(?:\.\d+)?\s*°)?)\s*(?:,\s*|\s+và\s+|\s+có\s+)((?:[A-Z]\s+(?:là|thuộc|nằm|∈)|(?:lấy|gọi|kẻ|vẽ|hạ|trên|điểm\s+[A-Z]|(?:tia|đường)\s+phân\s+giác|phân\s+giác|chứng\s+minh|cm\b|tính\b|so\s+sánh|tìm\b)).+)$/
+      /^((?:[Cc]ho|[Vv]ẽ|[Dd]ựng)\s+(?:góc\s+(?:(?:nhọn|tù|vuông|bẹt)\s+)?|(?:∠\s*)?)[a-zA-Z][A-Z][a-zA-Z]'?(?:\s+(?:nhọn|tù|vuông|bẹt|khác\s+góc\s+bẹt))?(?:\s*(?:=|có\s+số\s+đo(?:\s+bằng)?|bằng)\s*\d+(?:\.\d+)?\s*°)?)\s*(?:,\s*|\s+và\s+|\s+có\s+)((?:[A-Z][A-Za-z]?'?\s+(?:là|thuộc|nằm|∈)|(?:lấy|gọi|kẻ|vẽ|hạ|trên|điểm\s+[A-Z]|(?:tia|đường)\s+phân\s+giác|phân\s+giác|chứng\s+minh|chứng\s+tỏ|cm\b|tính\b|so\s+sánh|tìm\b)).+)$/
     );
     if (!m) return null;
     if (/tam\s+giác|△/i.test(m[1])) return null;
     const restoreHat = (s: string) =>
-      s.replace(/((?:góc|∠)\s+(?:(?:nhọn|tù|vuông|bẹt)\s+)?)([a-zA-Z][A-Z][a-zA-Z])\b/gi, (_f, pre: string, ang: string) =>
+      s.replace(/((?:góc|∠)\s+(?:(?:nhọn|tù|vuông|bẹt)\s+)?)([a-zA-Z][A-Z][a-zA-Z])(?![A-Za-zÀ-ỹ'])/gi, (_f, pre: string, ang: string) =>
         `${pre}${formatAngleHat(ang)}`
       );
     return [restoreHat(m[1].trim()), restoreHat(m[2].trim())];
+  };
+
+  const splitTriangleWithInlineConstruction = (text: string): string[] | null => {
+    const m = text.match(
+      /^((?:cho|vẽ|dựng)\s+(?:△|tam\s+giác)[^,.;?!]+?)\s+(?:có|với|biết)\s+((?:[A-Z]\s+là\s+(?:trung\s+điểm|trọng\s+tâm|trực\s+tâm|giao\s+điểm|hình\s+chiếu|tâm)|(?:hai|2|các)?\s*(?:đường\s+cao|đường\s+trung\s+tuyến|trung\s+tuyến|đường\s+trung\s+trực|trung\s+trực|(?:tia|đường)\s+phân\s+giác)|[A-Z]{2}\s+là\s+(?:đường\s+cao|trung\s+tuyến|trung\s+trực|(?:tia|đường)\s+phân\s+giác)|(?:điểm\s+)?[A-Z]\s+(?:thuộc|nằm\s+(?:trên|trong)|∈)).+)$/i
+    );
+    if (!m) return null;
+    return [m[1].trim(), m[2].trim()];
   };
 
   let activePartLabel: string | undefined;
@@ -402,10 +544,9 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
     }
 
     // Split off trailing inline conclusion (verb or question-form) if present
-    // e.g. "Lấy E ∈ AB, F ∈ AC sao cho AE = AF, chứng minh △IEF cân" or "Nối A với B, tam giác OAB là tam giác gì?"
     const inlineConclMatch =
       body.match(
-        /^(.+?)(?:,\s*|\s+rồi\s+|\s+và\s+)((?:hãy\s+)?(?:chứng\s+minh|cm\b|tính\b|so\s+sánh\b|tìm\b|xác\s+định\b).+)$/i
+        /^(.+?)(?:,\s*|\s+rồi\s+|\s+và\s+|\s+sau\s+đó\s+)((?:hãy\s+)?(?:chứng\s+minh|chứng\s+tỏ|cm\b|tính\b|so\s+sánh\b|tìm\b|xác\s+định\b).+)$/i
       ) ||
       body.match(
         /^(.+?)(?:,\s*|\s+rồi\s+|\s+hỏi\s+)([^,]+?(?:là\s+(?:tam\s+giác|hình|góc|đường(?:\s+\S+)?)\s+gì(?![A-Za-zÀ-ỹ])|có\s+phải\s+là(?![A-Za-zÀ-ỹ])|bằng\s+bao\s+nhiêu(?![A-Za-zÀ-ỹ])|bao\s+nhiêu\s+độ(?![A-Za-zÀ-ỹ]))[^]*)$/i
@@ -415,20 +556,26 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
 
     // Preserve shared origin for "Từ N kẻ đường thẳng vuông góc với Ox tại A, đường thẳng vuông góc với Oy tại B"
     const sharedOriginPerpWhole = hypPart.match(
-      /^((?:qua|từ)\s+(?:điểm\s+)?([A-Z])\s+(?:kẻ|vẽ|hạ)\s+(?:đường(?:\s+thẳng)?\s+)?(?:⊥|vuông\s+góc)\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?[A-Z][A-Za-z]\s+(?:tại|ở)\s+[A-Z](?:\s*\([^)]*\))?)\s*(?:,|và)\s*((?:đường(?:\s+thẳng)?\s+)?(?:⊥|vuông\s+góc)\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?[A-Z][A-Za-z]\s+(?:tại|ở)\s+[A-Z](?:\s*\([^)]*\))?)$/i
+      /^((?:qua|từ)\s+(?:điểm\s+)?([A-Z])\s+(?:kẻ|vẽ|hạ)\s+(?:đường(?:\s+thẳng)?\s+)?(?:⊥|vuông\s+góc)\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?[A-Z][A-Za-z]'?\s+(?:tại|ở)\s+[A-Z](?:\s*\([^)]*\))?)\s*(?:,|và)\s*((?:đường(?:\s+thẳng)?\s+)?(?:⊥|vuông\s+góc)\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?[A-Z][A-Za-z]'?\s+(?:tại|ở)\s+[A-Z](?:\s*\([^)]*\))?)$/i
     );
 
-    // Check compound standalone angle ("Cho góc nhọn xÔy và N là điểm thuộc tia phân giác...")
-    // and dual opposite-ray / dual point-on-segment constructions BEFORE comma splitting
-    const angleCompound = splitStandaloneAngleCompound(hypPart);
-    const dualWhole = !angleCompound
+    const halfPlane = splitHalfPlaneRays(hypPart);
+    const triInline = !halfPlane ? splitTriangleWithInlineConstruction(hypPart) : null;
+    const angleCompound = !halfPlane && !triInline ? splitStandaloneAngleCompound(hypPart) : null;
+    const dualWhole = !halfPlane && !triInline && !angleCompound
       ? splitDualOppositeRays(hypPart) ||
+        splitSameRayTwoPoints(hypPart) ||
         splitDualPointsOnSegments(hypPart) ||
         (sharedOriginPerpWhole
           ? [sharedOriginPerpWhole[1].trim(), `Từ ${sharedOriginPerpWhole[2]} kẻ ${sharedOriginPerpWhole[3].trim()}`]
           : null)
       : null;
-    const commaParts = angleCompound
+
+    const commaParts = halfPlane
+      ? halfPlane
+      : triInline
+      ? [triInline[0], ...splitByConstructionCommas(triInline[1])]
+      : angleCompound
       ? [angleCompound[0], ...splitByConstructionCommas(angleCompound[1])]
       : dualWhole
       ? dualWhole
@@ -440,15 +587,41 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
         continue;
       }
 
-      const dualInner = splitDualOppositeRays(sentence) || splitDualPointsOnSegments(sentence);
+      const hpInner = splitHalfPlaneRays(sentence);
+      if (hpInner) {
+        hpInner.forEach((p) => clauses.push({ text: p, partLabel: activePartLabel }));
+        continue;
+      }
+
+      const triInner = splitTriangleWithInlineConstruction(sentence);
+      if (triInner) {
+        clauses.push({ text: triInner[0], partLabel: activePartLabel });
+        clauses.push({ text: triInner[1], partLabel: activePartLabel });
+        continue;
+      }
+
+      const dualInner =
+        splitDualOppositeRays(sentence) ||
+        splitSameRayTwoPoints(sentence) ||
+        splitDualPointsOnSegments(sentence);
       if (dualInner) {
         dualInner.forEach((p) => clauses.push({ text: p, partLabel: activePartLabel }));
         continue;
       }
 
-      // Split "Gọi M, N lần lượt là trung điểm của AB và AC"
+      // Split "Từ M thuộc BC kẻ đường thẳng vuông góc..." -> "Lấy M thuộc BC" + "Từ M kẻ đường thẳng vuông góc..."
+      const inlinePtOnSeg = sentence.match(
+        /^(?:từ|qua)\s+(?:điểm\s+)?([A-Z])\s+(?:thuộc|nằm\s+trên|∈)\s+(?:(?:cạnh|đoạn(?:\s+thẳng)?|tia|đường\s+thẳng)\s+)?([A-Z])([A-Za-z]'?)\s*(?:,\s*)?((?:kẻ|vẽ|dựng|hạ)\s+.+)$/i
+      );
+      if (inlinePtOnSeg) {
+        clauses.push({ text: `Lấy ${inlinePtOnSeg[1]} thuộc ${inlinePtOnSeg[2]}${inlinePtOnSeg[3]}`, partLabel: activePartLabel });
+        clauses.push({ text: `Từ ${inlinePtOnSeg[1]} ${inlinePtOnSeg[4]}`, partLabel: activePartLabel });
+        continue;
+      }
+
+      // Split "Gọi M, N lần lượt là trung điểm của (các cạnh) AB và AC"
       const multiMid = sentence.match(
-        /(?:gọi|lấy)?\s*([A-Z])\s*(?:,|và)\s*([A-Z])\s+(?:lần lượt\s+)?là\s+trung điểm\s+(?:của\s+)?(?:hai\s+)?(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z]{2})\s*(?:,|và)\s*(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z]{2})/i
+        /(?:gọi|lấy|xác định)?\s*([A-Z])\s*(?:,|và)\s*([A-Z])\s+(?:lần lượt\s+)?là\s+trung điểm\s+(?:của\s+)?(?:hai\s+|các\s+)?(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z]{2})\s*(?:,|và)\s*(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z]{2})/i
       );
       if (multiMid) {
         clauses.push({ text: `Gọi ${multiMid[1]} là trung điểm của ${multiMid[3]}`, partLabel: activePartLabel });
@@ -456,7 +629,7 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
         continue;
       }
 
-      // Split "Kẻ MH ⊥ AB tại H và MK ⊥ AC tại K" or "MH vuông góc với AB, MK vuông góc với AC"
+      // Split "Kẻ MH ⊥ AB tại H và MK ⊥ AC tại K"
       if (
         /(?:⊥|vuông\s+góc)/i.test(sentence) &&
         /(?:,|và)\s*(?:kẻ|vẽ|hạ)?\s*[A-Z]{2}\s*(?:⊥|vuông\s+góc)/i.test(sentence)
@@ -473,18 +646,17 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
       }
 
       // Safety-net splitter for multiple intersections in one clause
-      // e.g. "Đường thẳng BN cắt Ox tại D, đường thẳng AN cắt Oy tại E" or "BN cắt Ox tại D và AN cắt Oy tại E"
       if (
         !/song\s+song|\/\//i.test(sentence) &&
         !/phân\s+giác/i.test(sentence) &&
         !/trung\s+trực/i.test(sentence)
       ) {
         const interHits = Array.from(
-          sentence.matchAll(/\b[A-Z][A-Za-z]\b\s*(?:kéo\s+dài\s+)?(?:cắt|∩)\s*(?:(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh)\s+)?\b[A-Z][A-Za-z]\b\s*(?:tại|ở|=)\s*\{?[A-Z]\}?\b/gi)
+          sentence.matchAll(/\b[A-Z][A-Za-z]'?\b\s*(?:kéo\s+dài\s+)?(?:cắt|∩)\s*(?:(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh)\s+)?\b[A-Z][A-Za-z]'?\b\s*(?:tại|ở|=)\s*\{?[A-Z]\}?\b/gi)
         );
         if (interHits.length >= 2) {
           const splitParts = sentence.split(
-            /(?:,|và|rồi|đồng\s+thời)\s*(?=(?:[^\s,;.]+\s+){0,4}[A-Z][A-Za-z]\s*(?:kéo\s+dài\s+)?(?:cắt|∩))/i
+            /(?:,|và|rồi|đồng\s+thời)\s*(?=(?:[^\s,;.]+\s+){0,4}[A-Z][A-Za-z]'?\s*(?:kéo\s+dài\s+)?(?:cắt|∩))/i
           );
           if (splitParts.length >= 2) {
             splitParts.forEach((p) => {
@@ -496,9 +668,11 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
         }
       }
 
-      // Split "Kẻ hai đường cao BD và CE (cắt nhau tại H)" / "vẽ các đường cao BD, CE cắt nhau tại H"
+      // Split "Kẻ hai đường cao BD và CE (cắt nhau tại H)" OR "Hai đường cao BD và CE cắt nhau tại H"
       const multiAlt = sentence.match(
-        /(?:kẻ|vẽ|hạ)\s+(?:hai|các|2)?\s*đường cao\s+([A-Z]{2})\s*(?:,|và)\s*([A-Z]{2})(?:.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z]))?/i
+        /(?:(?:kẻ|vẽ|hạ)\s+)?(?:hai|các|2)\s*đường cao\s+([A-Z]{2})\s*(?:,|và)\s*([A-Z]{2})(?:.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z]))?/i
+      ) || sentence.match(
+        /(?:kẻ|vẽ|hạ)\s+đường cao\s+([A-Z]{2})\s*(?:,|và)\s*([A-Z]{2})(?:.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z]))?/i
       );
       if (multiAlt) {
         clauses.push({ text: `Kẻ đường cao ${multiAlt[1]}`, partLabel: activePartLabel });
@@ -509,9 +683,11 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
         continue;
       }
 
-      // Split "Vẽ hai đường trung tuyến BM và CN (cắt nhau tại G)"
+      // Split "Vẽ hai đường trung tuyến BM và CN (cắt nhau tại G)" OR "Hai đường trung tuyến BM và CN cắt nhau tại G"
       const multiMed = sentence.match(
-        /(?:kẻ|vẽ)\s+(?:hai|các|2)?\s*(?:đường\s+)?trung tuyến\s+([A-Z]{2})\s*(?:,|và)\s*([A-Z]{2})(?:.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z]))?/i
+        /(?:(?:kẻ|vẽ)\s+)?(?:hai|các|2)\s*(?:đường\s+)?trung tuyến\s+([A-Z]{2})\s*(?:,|và)\s*([A-Z]{2})(?:.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z]))?/i
+      ) || sentence.match(
+        /(?:kẻ|vẽ)\s+(?:đường\s+)?trung tuyến\s+([A-Z]{2})\s*(?:,|và)\s*([A-Z]{2})(?:.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z]))?/i
       );
       if (multiMed) {
         clauses.push({ text: `Vẽ đường trung tuyến ${multiMed[1]}`, partLabel: activePartLabel });
@@ -536,9 +712,9 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
         continue;
       }
 
-      // Split "Vẽ ra phía ngoài △ABC các tam giác đều ABD và ACE"
+      // Split "Vẽ ra phía ngoài △ABC các tam giác đều ABD và ACE" or "Bên ngoài △ABC vẽ tam giác đều ABD và tam giác đều ACE"
       const multiExtTri = sentence.match(
-        /(?:vẽ|dựng|kẻ)\s+(?:về\s+|ra\s+)?phía\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z]{3})\s+(?:hai\s+|các\s+|2\s+)?(?:△|tam giác)\s+(đều|vuông cân)(?:\s+(?:vuông\s+)?(?:tại|đỉnh)\s+([A-Z]))?(?:\s+là)?\s+(?:(?:△|tam giác)\s*)?([A-Z]{3})\s*(?:,|và)\s*(?:(?:△|tam giác)\s*)?([A-Z]{3})/i
+        /(?:(?:vẽ|dựng|kẻ)\s+(?:về\s+|ra\s+)?|(?:ở\s+)?)?(?:phía|bên)\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z]{3})\s*(?:,?\s*(?:vẽ|dựng|kẻ))?\s+(?:hai\s+|các\s+|2\s+)?(?:△|tam giác)\s+(đều|vuông cân)(?:\s+(?:vuông\s+)?(?:tại|đỉnh)\s+([A-Z]))?(?:\s+là)?\s+(?:(?:△|tam giác)\s*)?([A-Z]{3})\s*(?:,|và)\s*(?:(?:△|tam giác)\s+(?:đều|vuông cân)\s+)?(?:(?:△|tam giác)\s*)?([A-Z]{3})/i
       );
       if (multiExtTri) {
         const sideDir = multiExtTri[1];
@@ -877,6 +1053,39 @@ export function buildQuizzesFromSteps(steps: GeometryStep[]): QuizQuestion[] {
         });
         break;
       }
+      case 'RAY_ANGLE': {
+        const v = (p.vertex as string) || 'O';
+        const r1 = (p.refRay as string) || 'x';
+        const r2 = (p.newRay as string) || 'z';
+        const ang = formatAngleHat(`${r1}${v}${r2}`);
+        if (p.isOpposite) {
+          quizzes.push({
+            id: `q-${step.index}`,
+            stepIndex: step.index,
+            question: `Hai tia ${v}${r1} và ${v}${r2} đối nhau tạo thành góc có số đo bằng bao nhiêu?`,
+            options: ['180° (góc bẹt)', '90° (góc vuông)', '60° (góc nhọn)', '120° (góc tù)'],
+            correctIndex: 0,
+            explanation: `Hai tia đối nhau chung gốc ${v} tạo thành một đường thẳng nên góc tạo bởi chúng là góc bẹt có số đo 180°.`,
+          });
+        } else {
+          const deg = Number(p.degrees) || 45;
+          const kindHint = deg < 90 ? 'góc nhọn' : deg === 90 ? 'góc vuông' : 'góc tù';
+          quizzes.push({
+            id: `q-${step.index}`,
+            stepIndex: step.index,
+            question: `Theo đề bài, tia ${v}${r2} hợp với tia ${v}${r1} tạo thành ${ang} = ${deg}°. Đây là loại góc nào?`,
+            options: [
+              `${kindHint} (vì ${deg < 90 ? `${deg}° < 90°` : deg === 90 ? 'bằng 90°' : `90° < ${deg}° < 180°`})`,
+              'Góc bẹt (180°)',
+              deg === 90 ? 'Góc nhọn' : 'Góc vuông (90°)',
+              'Không xác định được',
+            ],
+            correctIndex: 0,
+            explanation: `${ang} = ${deg}° nên là ${kindHint}.`,
+          });
+        }
+        break;
+      }
       default:
         break;
     }
@@ -907,6 +1116,16 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
     stepIndex: number;
   } | null = null;
 
+  // Track rays sharing a vertex, named perpendicular bisectors, and points placed on the same segment
+  const knownRays: Record<string, string[]> = {};
+  const registerRay = (vertex: string, ray: string) => {
+    if (!vertex || !ray) return;
+    if (!knownRays[vertex]) knownRays[vertex] = [];
+    if (!knownRays[vertex].includes(ray)) knownRays[vertex].push(ray);
+  };
+  const namedLines: Record<string, { kind: 'perp_bisector'; stepIndex: number; p1: string; p2: string }> = {};
+  const onSegmentCounts: Record<string, number> = {};
+
   // Track recently constructed segments/rays by geometric role so anaphoric clauses like
   // "Các tia phân giác đó cắt nhau tại I" or "Hai đường cao trên cắt nhau tại H" resolve accurately.
   const constructedBisectors: [string, string][] = [];
@@ -922,10 +1141,17 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       index: idx,
     });
     const p = step.params || {};
-    if (step.commandType === 'ANGLE_BISECTOR' && p.vertex && p.point) {
+    if (step.commandType === 'ANGLE_DEF' && p.vertex) {
+      if (p.ray1) registerRay(p.vertex, p.ray1);
+      if (p.ray2) registerRay(p.vertex, p.ray2);
+    } else if (step.commandType === 'RAY_ANGLE' && p.vertex) {
+      if (p.refRay) registerRay(p.vertex, p.refRay);
+      if (p.newRay) registerRay(p.vertex, p.newRay);
+    } else if (step.commandType === 'ANGLE_BISECTOR' && p.vertex && p.point) {
       const pair: [string, string] = [p.vertex, p.point];
       constructedBisectors.push(pair);
       constructedLines.push(pair);
+      if (/^[a-z]/.test(p.point)) registerRay(p.vertex, p.point);
     } else if (step.commandType === 'PERPENDICULAR' && p.from && p.foot) {
       const pair: [string, string] = [p.from, p.foot];
       constructedAltitudes.push(pair);
@@ -934,6 +1160,8 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       const pair: [string, string] = [p.vertex, p.point];
       constructedMedians.push(pair);
       constructedLines.push(pair);
+    } else if (step.commandType === 'PERPENDICULAR_BISECTOR' && p.lineName && p.p1 && p.p2) {
+      namedLines[p.lineName] = { kind: 'perp_bisector', stepIndex: idx - 1, p1: p.p1, p2: p.p2 };
     } else if (step.commandType === 'CONNECT' && p.from && p.to) {
       constructedLines.push([p.from, p.to]);
     } else if (step.commandType === 'PARALLEL_THROUGH' && p.through && p.point) {
@@ -941,7 +1169,8 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
     }
   };
 
-  for (const parsedClause of clauses) {
+  for (let clauseIdx = 0; clauseIdx < clauses.length; clauseIdx++) {
+    const parsedClause = clauses[clauseIdx];
     const clause = parsedClause.text;
     const partLabel = parsedClause.partLabel;
     const lower = clause.toLowerCase();
@@ -962,7 +1191,7 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       }
 
       const cleaned = clause
-        .replace(/^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|cm)\s*:?\s*/i, '')
+        .replace(/^(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|cm)\s*:?\s*/i, '')
         .trim();
       const protectedCleaned = cleaned
         .replace(/\([^()]*\)/g, (m) => m.replace(/;/g, '__SEMI__').replace(/,/g, '__COMMA__'))
@@ -1006,10 +1235,14 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 2A-0. TWO OR THREE PARALLEL RAYS ("Cho hình vẽ có Ax // By", "Ax // By // Cz") OR SINGLE AUXILIARY RAY ("Kẻ tia Cz // Ax", "Qua C kẻ tia Cz // Ax")
-    const parRaysMatch = clause.match(
-      /(?:[Tt]ia\s+)?\b([A-Z])([a-z])\b\s*(?:\/\/|song song\s+(?:với\s+)?)\s*(?:[Tt]ia\s+)?\b([A-Z])([a-z])\b(?:\s*(?:\/\/|và)\s*(?:[Tt]ia\s+)?\b([A-Z])([a-z])\b)?/
-    );
+    // 2A-0. TWO OR THREE PARALLEL RAYS ("Cho hình vẽ có Ax // By", "Ax // By // Cz", "Cho hai tia Ax và By song song") OR SINGLE AUXILIARY RAY
+    const parRaysMatch =
+      clause.match(
+        /(?:[Tt]ia\s+)?\b([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s*(?:\/\/|song\s+song\s+(?:với\s+)?)\s*(?:[Tt]ia\s+)?\b([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])(?:\s*(?:\/\/|và)\s*(?:[Tt]ia\s+)?\b([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9']))?/
+      ) ||
+      clause.match(
+        /(?:cho\s+|vẽ\s+)?(?:hai|2)\s+tia\s+\b([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s*(?:,|và)\s*(?:tia\s+)?\b([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s+song\s+song(?:\s+với\s+nhau)?/i
+      );
     if (parRaysMatch) {
       const p1 = parRaysMatch[1];
       const ray1 = parRaysMatch[2];
@@ -1061,6 +1294,27 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
+    // 2A-0b. TWO OPPOSITE RAYS BY NAME ("Cho hai tia đối nhau Ox và Oy" / "Vẽ hai tia Ox và Ox' đối nhau")
+    const oppTwoRaysMatch = clause.match(
+      /(?:cho|vẽ|dựng)\s+(?:hai|2)\s+tia(?:\s+đối\s+nhau)?\s+(?:là\s+)?([A-Z])([a-z]'?)\s*(?:,|và)\s*(?:tia\s+)?([A-Z])([a-z]'?)(?:\s+đối\s+nhau)?/i
+    );
+    if (oppTwoRaysMatch && /tia\s+đối\s+nhau|đối\s+nhau/i.test(lower) && oppTwoRaysMatch[1] === oppTwoRaysMatch[3]) {
+      const vertex = oppTwoRaysMatch[1];
+      const ray1 = oppTwoRaysMatch[2];
+      const ray2 = oppTwoRaysMatch[4];
+      knownAngle = { ray1, vertex, ray2 };
+      const angLabel = formatAngleHat(`${ray1}${vertex}${ray2}`);
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'ANGLE_DEF',
+        geogebraCode: `HaiTiaDoi(${vertex}${ray1}, ${vertex}${ray2})`,
+        params: { ray1, vertex, ray2, degrees: 180, kind: 'bẹt', isRight: false, exactLabel: false, partLabel },
+        pedagogicalNote: `Vẽ đường thẳng đi qua gốc ${vertex}, lấy hai tia ${vertex}${ray1} và ${vertex}${ray2} đi về hai phía ngược nhau (${angLabel} = 180°).`,
+        gtItem: `${vertex}${ray1} và ${vertex}${ray2} là hai tia đối nhau`,
+      });
+      continue;
+    }
+
     // 2A-1. TWO INTERSECTING LINES WITH ANGLE ("Cho hai đường thẳng xy và zt cắt nhau tại O sao cho góc xOz = 60°")
     const interLinesMatch = clause.match(
       /(?:cho\s+)?(?:hai|2)\s+đường thẳng\s+([a-zA-Z])([a-zA-Z]'?)\s*(?:,|và)\s*([a-zA-Z])([a-zA-Z]'?)\s+cắt nhau\s+tại\s+([A-Z])/i
@@ -1082,9 +1336,10 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
           degrees = meas[0].degrees;
           exactLabel = true;
           const stripped = stripHat(meas[0].raw);
-          if (stripped.length === 3 && stripped[1] === origin) {
-            const rA = stripped[0];
-            const rB = stripped[2];
+          if (stripped.length >= 3 && stripped.includes(origin)) {
+            const vIdx = stripped.indexOf(origin);
+            const rA = stripped.slice(0, vIdx);
+            const rB = stripped.slice(vIdx + 1);
             if (rA === l1a || rA === l1b) {
               angleRay1 = rA;
               angleRay2 = rB;
@@ -1132,15 +1387,20 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
     // 2A. TWO PARALLEL LINES ("Cho hai đường thẳng song song a và b" / "a song song với b" / "a // b" / "xx' // yy'")
     const twoParMatch =
       clause.match(
-        /hai đường thẳng(?:\s+song song)?\s+([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s*(?:\/\/|và|,)\s*([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))(?:\s+song song)?/i
+        /hai đường thẳng(?:\s+song song)?\s+([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s*(?:\/\/|và|,)\s*([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)(?:\s+song song(?:\s+với\s+nhau)?)?/i
       ) ||
       clause.match(
-        /đường thẳng\s+([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s*(?:song song\s+với|\/\/)\s*(?:đường thẳng\s+)?([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))/i
+        /(?:đường thẳng\s+)?([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s*(?:song song\s+với|\/\/)\s*(?:đường thẳng\s+)?([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)(?=\s|$|[.,;)])/i
       ) ||
       clause.match(
-        /^(?:cho\s+(?:hình vẽ\s+có\s+)?)?([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s*\/\/\s*([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))(?=\s|$|[.,;)])/i
+        /^(?:cho\s+(?:hình vẽ\s+có\s+)?)?([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s*\/\/\s*([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)(?=\s|$|[.,;)])/i
       );
-    if (twoParMatch && !/cắt\s+[a-z]/i.test(clause)) {
+    if (
+      twoParMatch &&
+      /^[a-z]/.test(twoParMatch[1]) &&
+      /^[a-z]/.test(twoParMatch[2]) &&
+      !/cắt\s+[a-z]/i.test(clause)
+    ) {
       const line1 = twoParMatch[1];
       const line2 = twoParMatch[2];
       parallelCtx = { line1, line2 };
@@ -1156,20 +1416,18 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
     }
 
     // 2B. TRANSVERSAL CUTTING TWO PARALLEL LINES
-    // Supports both: "cắt a tại A và cắt b tại B" AND "cắt a, b lần lượt tại A và B" AND "xx' / yy'"
-    // Strictly requires lowercase line names (a, b, xx', yy', d1) so it NEVER steals "song song BC cắt AB, AC tại D, E"
     const cutSeparately = !/song song|\/\//i.test(clause)
       ? clause.match(
-          /[Cc]ắt\s+([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s+tại\s+([A-Z]).*?(?:cắt\s+)?([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s+tại\s+([A-Z])/
+          /[Cc]ắt\s+([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s+tại\s+([A-Z]).*?(?:cắt\s+)?([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s+tại\s+([A-Z])/
         )
       : null;
     const cutRespectively = !/song song|\/\//i.test(clause)
       ? clause.match(
-          /[Cc]ắt\s+(?:hai đường thẳng\s+)?([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s*(?:,|và)\s*([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s+(?:lần lượt\s+)?tại\s+([A-Z])\s*(?:,|và)\s*([A-Z])/
+          /[Cc]ắt\s+(?:hai đường thẳng\s+)?([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s*(?:,|và)\s*([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s+(?:lần lượt\s+)?tại\s+([A-Z])\s*(?:,|và)\s*([A-Z])/
         )
       : null;
     if (cutSeparately || cutRespectively) {
-      const transNameMatch = clause.match(/(?:[Đđ]ường thẳng|[Cc]át tuyến)\s+([a-z](?:[a-z]?'?|[₀₁₂₃₄₅₆₇₈₉0-9]))\s+cắt/);
+      const transNameMatch = clause.match(/(?:[Đđ]ường thẳng|[Cc]át tuyến)\s+([a-z](?:'?[a-z]'?|[₀₁₂₃₄₅₆₇₈₉0-9]|')?)\s+cắt/);
       const line1: string = parallelCtx?.line1 ?? (cutSeparately ? cutSeparately[1] : cutRespectively![1]);
       const line2: string = parallelCtx?.line2 ?? (cutSeparately ? cutSeparately[3] : cutRespectively![2]);
       const p1: string = cutSeparately ? cutSeparately[2] : cutRespectively![3];
@@ -1367,10 +1625,60 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       }
     }
 
-    // 2D. EXTERNAL / INTERNAL TRIANGLE BUILT ON A SIDE ("Vẽ ra phía ngoài △ABC tam giác đều ABD" / "tam giác vuông cân tại A là ABD")
-    const extTriMatch = clause.match(
-      /(?:vẽ|dựng|kẻ)\s+(?:về\s+|ra\s+)?phía\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z])([A-Z])([A-Z]).*?(?:△|tam giác)\s+(đều|vuông cân)(?:\s+(?:vuông\s+)?(?:tại|đỉnh)\s+([A-Z]))?(?:\s+là)?\s+(?:(?:△|tam giác)\s*)?([A-Z])([A-Z])([A-Z])/i
-    );
+    // 2C-3. FOLLOW-UP TRIANGLE PROPERTIES ("Biết AB = 3cm, AC = 4cm, BC = 5cm" / "Biết AB = AC" / "có B̂ = Ĉ")
+    if (
+      !/(?:△|tam\s+giác)/i.test(clause) &&
+      steps.length > 0 &&
+      !/\b(?:lấy|kẻ|vẽ|dựng|nối|cắt|trung điểm|trung trực|phân giác|vuông góc|song song|tia đối|kéo dài)\b/i.test(lower)
+    ) {
+      const prevTri = [...steps]
+        .reverse()
+        .find((s) =>
+          ['TRIANGLE', 'ISOSCELES_TRIANGLE', 'RIGHT_TRIANGLE', 'ANGLE_TRIANGLE'].includes(s.commandType)
+        );
+      if (prevTri) {
+        const followSides: Record<string, number> = {};
+        for (const sm of clause.matchAll(/\b([A-Z]{2})\s*=\s*(\d+(?:\.\d+)?)\s*cm\b/gi)) {
+          const seg = sm[1].toUpperCase();
+          if (knownTriangle.includes(seg[0]) && knownTriangle.includes(seg[1])) {
+            followSides[seg] = parseFloat(sm[2]);
+          }
+        }
+        if (Object.keys(followSides).length > 0) {
+          prevTri.params.sideLengths = { ...(prevTri.params.sideLengths || {}), ...followSides };
+          const info = Object.entries(followSides)
+            .map(([k, v]) => `${k} = ${v}cm`)
+            .join(', ');
+          prevTri.gtItem = prevTri.gtItem ? `${prevTri.gtItem}; ${info}` : info;
+          continue;
+        }
+        const followEq2 = clause.match(/^\s*(?:biết|có|với)?\s*\b([A-Z]{2})\s*=\s*([A-Z]{2})\b/i);
+        if (followEq2) {
+          const s1 = followEq2[1];
+          const s2 = followEq2[2];
+          const shared = s1.split('').find((ch) => s2.includes(ch) && knownTriangle.includes(ch));
+          if (shared && s1 !== s2 && knownTriangle.includes(s1[0]) && knownTriangle.includes(s1[1]) && knownTriangle.includes(s2[0]) && knownTriangle.includes(s2[1])) {
+            if (prevTri.commandType === 'TRIANGLE') {
+              prevTri.commandType = 'ISOSCELES_TRIANGLE';
+              prevTri.params = { ...prevTri.params, apex: shared };
+            } else if (prevTri.commandType === 'RIGHT_TRIANGLE' && prevTri.params.rightAt === shared) {
+              prevTri.params.isosceles = true;
+            }
+            prevTri.gtItem = prevTri.gtItem ? `${prevTri.gtItem} (${s1} = ${s2})` : `${s1} = ${s2}`;
+            continue;
+          }
+        }
+      }
+    }
+
+    // 2D. EXTERNAL / INTERNAL TRIANGLE BUILT ON A SIDE ("Vẽ ra phía ngoài △ABC tam giác đều ABD" / "Bên ngoài △ABC vẽ tam giác đều ABD")
+    const extTriMatch =
+      clause.match(
+        /(?:vẽ|dựng|kẻ)\s+(?:về\s+|ra\s+)?(?:phía|bên)\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z])([A-Z])([A-Z]).*?(?:△|tam giác)\s+(đều|vuông cân)(?:\s+(?:vuông\s+)?(?:tại|đỉnh)\s+([A-Z]))?(?:\s+là)?\s+(?:(?:△|tam giác)\s*)?([A-Z])([A-Z])([A-Z])/i
+      ) ||
+      clause.match(
+        /^(?:ở\s+)?(?:phía|bên)\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z])([A-Z])([A-Z])\s*(?:,|\s)?(?:vẽ|dựng|kẻ)\s+(?:△|tam giác)\s+(đều|vuông cân)(?:\s+(?:vuông\s+)?(?:tại|đỉnh)\s+([A-Z]))?(?:\s+là)?\s+(?:(?:△|tam giác)\s*)?([A-Z])([A-Z])([A-Z])/i
+      );
     if (extTriMatch) {
       const outward = extTriMatch[1].toLowerCase() === 'ngoài';
       const refTri = [extTriMatch[2], extTriMatch[3], extTriMatch[4]];
@@ -1413,13 +1721,133 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 3. TRIANGLES (Equilateral, Right, Isosceles [including AB=AC], SSS sides, Angle-specified, General/Acute)
+    // 2E. CONCURRENCY CENTERS OF A TRIANGLE (Centroid, Orthocenter, Circumcenter, Incenter)
+    const centroidMatch = clause.match(
+      /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+trọng\s+tâm(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
+    );
+    if (centroidMatch) {
+      const pt = centroidMatch[1];
+      const verts = centroidMatch[2] ? [centroidMatch[2], centroidMatch[3], centroidMatch[4]] : knownTriangle;
+      const [A, B, C] = verts;
+      const m1 = `_m_${pt}_1`;
+      const m2 = `_m_${pt}_2`;
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'MEDIAN',
+        geogebraCode: `TrungTuyen(${C}, ${m1}, ${A}, ${B})`,
+        params: { vertex: C, point: m1, p1: A, p2: B, partLabel },
+        pedagogicalNote: `Xác định trung điểm cạnh ${A}${B} và kẻ đường trung tuyến từ ${C}.`,
+      });
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'MEDIAN',
+        geogebraCode: `TrungTuyen(${B}, ${m2}, ${A}, ${C})`,
+        params: { vertex: B, point: m2, p1: A, p2: C, partLabel },
+        pedagogicalNote: `Xác định trung điểm cạnh ${A}${C} và kẻ đường trung tuyến từ ${B}.`,
+      });
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'INTERSECTION',
+        geogebraCode: `TrongTam(${pt}, ${verts.join('')})`,
+        params: { point: pt, line1P1: C, line1P2: m1, line2P1: B, line2P2: m2, partLabel },
+        pedagogicalNote: `Trọng tâm ${pt} là giao điểm ba đường trung tuyến của △${verts.join('')}.`,
+        gtItem: `${pt} là trọng tâm △${verts.join('')}`,
+      });
+      continue;
+    }
+
+    const orthoMatch = clause.match(
+      /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+trực\s+tâm(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
+    );
+    if (orthoMatch) {
+      const pt = orthoMatch[1];
+      const verts = orthoMatch[2] ? [orthoMatch[2], orthoMatch[3], orthoMatch[4]] : knownTriangle;
+      const [A, B, C] = verts;
+      const h1 = `_h_${pt}_1`;
+      const h2 = `_h_${pt}_2`;
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'PERPENDICULAR',
+        geogebraCode: `DuongCao(${B}, ${A}, ${C})`,
+        params: { foot: h1, from: B, lineP1: A, lineP2: C, partLabel },
+        pedagogicalNote: `Kẻ đường cao thứ nhất từ đỉnh ${B} vuông góc với ${A}${C}.`,
+      });
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'PERPENDICULAR',
+        geogebraCode: `DuongCao(${C}, ${A}, ${B})`,
+        params: { foot: h2, from: C, lineP1: A, lineP2: B, partLabel },
+        pedagogicalNote: `Kẻ đường cao thứ hai từ đỉnh ${C} vuông góc với ${A}${B}.`,
+      });
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'INTERSECTION',
+        geogebraCode: `TrucTam(${pt}, ${verts.join('')})`,
+        params: { point: pt, line1P1: B, line1P2: h1, line2P1: C, line2P2: h2, partLabel },
+        pedagogicalNote: `Trực tâm ${pt} là giao điểm ba đường cao của △${verts.join('')}.`,
+        gtItem: `${pt} là trực tâm △${verts.join('')}`,
+      });
+      continue;
+    }
+
+    const circumCenterMatch = clause.match(
+      /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+(?:tâm\s+(?:đường\s+tròn\s+)?ngoại\s+tiếp|giao\s+điểm\s+(?:của\s+)?ba\s+đường\s+trung\s+trực)(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
+    );
+    if (circumCenterMatch) {
+      const pt = circumCenterMatch[1];
+      const verts = circumCenterMatch[2] ? [circumCenterMatch[2], circumCenterMatch[3], circumCenterMatch[4]] : knownTriangle;
+      const [A, B, C] = verts;
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'PERP_BISECTOR_INTERSECTION',
+        geogebraCode: `TamNgoaiTiep(${pt}, ${verts.join('')})`,
+        params: { point: pt, seg1P1: A, seg1P2: B, seg2P1: A, seg2P2: C, partLabel },
+        pedagogicalNote: `Dựng đường trung trực của ${A}${B} và ${A}${C} cắt nhau tại ${pt} (tâm đường tròn ngoại tiếp △${verts.join('')}).`,
+        gtItem: `${pt} là tâm ngoại tiếp △${verts.join('')}`,
+      });
+      if (/đường\s+tròn\s+ngoại\s+tiếp/i.test(lower)) {
+        addStep({
+          originalSentence: `Đường tròn (${pt}; ${pt}${A})`,
+          commandType: 'CIRCLE',
+          geogebraCode: `DuongTron(${pt}, ${pt}${A})`,
+          params: { center: pt, radiusSeg: `${pt}${A}` },
+          pedagogicalNote: `Quay đường tròn tâm ${pt} bán kính ${pt}${A} đi qua ba đỉnh ${A}, ${B}, ${C}.`,
+        });
+      }
+      continue;
+    }
+
+    const inCenterMatch = clause.match(
+      /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+(?:tâm\s+(?:đường\s+tròn\s+)?nội\s+tiếp|giao\s+điểm\s+(?:của\s+)?ba\s+(?:đường|tia)\s+phân\s+giác)(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
+    );
+    if (inCenterMatch) {
+      const pt = inCenterMatch[1];
+      const verts = inCenterMatch[2] ? [inCenterMatch[2], inCenterMatch[3], inCenterMatch[4]] : knownTriangle;
+      const [A, B, C] = verts;
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'BISECTOR_INTERSECTION',
+        geogebraCode: `TamNoiTiep(${pt}, ${verts.join('')})`,
+        params: { point: pt, ray1a: A, vertex1: B, ray1b: C, ray2a: A, vertex2: C, ray2b: B, partLabel },
+        pedagogicalNote: `Kẻ hai tia phân giác từ đỉnh ${B} và ${C} cắt nhau tại ${pt} (giao điểm 3 đường phân giác của △${verts.join('')}).`,
+        gtItem: `${pt} là tâm nội tiếp △${verts.join('')}`,
+      });
+      continue;
+    }
+
+    // 3. TRIANGLES (Equilateral, Right, Isosceles [including AB=AC], SSS sides, Angle-specified, General/Acute/Obtuse)
     const triMatch =
-      !/nằm trong|phía\s+(?:ngoài|trong)/i.test(lower)
-        ? clause.match(/(?:△|tam giác)\s*([A-Z])([A-Z])([A-Z])/)
+      !/phân giác|trung tuyến|trung trực|đường cao|trọng tâm|trực tâm|ngoại tiếp|nội tiếp|nằm trong|phía\s+(?:ngoài|trong)|bên\s+(?:ngoài|trong)/i.test(
+        lower
+      )
+        ? clause.match(
+            /(?:△|tam giác)\s*(?:(nhọn|tù|đều|vuông\s+cân|vuông|cân)\s+)?(?:(?:tại|ở)\s+([A-Z])\s+(?:là\s+)?)?([A-Z])([A-Z])([A-Z])(?![A-Za-zÀ-ỹ])/i
+          )
         : null;
     if (triMatch) {
-      const vertices = [triMatch[1], triMatch[2], triMatch[3]];
+      const preKind = triMatch[1]?.toLowerCase();
+      const preAt = triMatch[2];
+      const vertices = [triMatch[3], triMatch[4], triMatch[5]];
       knownTriangle = vertices;
       const triName = vertices.join('');
 
@@ -1429,6 +1857,12 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
           angleMap[m.vertex] = m.degrees;
         }
       });
+
+      // Check implicit "góc A vuông" or "Â = 1v" -> 90°
+      const wordRightVert = clause.match(/(?:góc\s+)([A-Z])\s+vuông\b/i);
+      if (wordRightVert && vertices.includes(wordRightVert[1])) {
+        angleMap[wordRightVert[1]] = 90;
+      }
 
       // Side inequality hint e.g. "(AB < AC)" or "AB > AC"
       let sideOrder: { shorter: [string, string]; longer: [string, string] } | undefined;
@@ -1468,10 +1902,18 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         }
       }
 
+      // Also check equal base angles "B̂ = Ĉ" -> apex is remaining vertex A
+      if (!implicitApex) {
+        const eqAngMatch = stripAngleHats(clause).match(/\b([A-Z])\s*=\s*([A-Z])\b(?!\s*=)/);
+        if (eqAngMatch && vertices.includes(eqAngMatch[1]) && vertices.includes(eqAngMatch[2]) && eqAngMatch[1] !== eqAngMatch[2]) {
+          implicitApex = vertices.find((v) => v !== eqAngMatch[1] && v !== eqAngMatch[2]) || null;
+        }
+      }
+
       // Check implicit right angle e.g. "có Â = 90°"
       const rightAngleVertex = Object.entries(angleMap).find(([, deg]) => deg === 90)?.[0];
 
-      if (/đều/i.test(lower) || eq3) {
+      if (preKind === 'đều' || /\bđều\b/i.test(lower) || eq3) {
         addStep({
           originalSentence: clause,
           commandType: 'EQUILATERAL_TRIANGLE',
@@ -1484,9 +1926,10 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       }
 
       const rightMatch = clause.match(/vuông(?:\s+cân)?\s+(?:tại|ở)\s+([A-Z])/i);
-      if (rightMatch || rightAngleVertex) {
-        const rightAt = rightMatch ? rightMatch[1] : rightAngleVertex!;
-        const isRightIso = /vuông\s+cân/i.test(lower) || implicitApex === rightAt;
+      const isBareRight = /\bvuông\b/i.test(lower) && !/vuông\s+góc/i.test(lower);
+      if (rightMatch || rightAngleVertex || preKind?.startsWith('vuông') || isBareRight) {
+        const rightAt = rightMatch?.[1] || preAt || rightAngleVertex || vertices[0];
+        const isRightIso = /vuông\s+cân/i.test(lower) || preKind === 'vuông cân' || implicitApex === rightAt;
         const [v1, v2] = getOtherVertices(vertices, rightAt);
         const extraDeg = Object.entries(angleMap)
           .filter(([k]) => k !== rightAt)
@@ -1504,8 +1947,9 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       }
 
       const isoMatch = clause.match(/cân\s+(?:tại|ở)\s+([A-Z])/i);
-      if (isoMatch || implicitApex) {
-        const apex = isoMatch ? isoMatch[1] : implicitApex!;
+      const isBareIso = /\bcân\b/i.test(lower);
+      if (isoMatch || implicitApex || preKind === 'cân' || isBareIso) {
+        const apex = isoMatch?.[1] || preAt || implicitApex || vertices[0];
         const [b, c] = getOtherVertices(vertices, apex);
         const extraDeg = Object.entries(angleMap)
           .map(([k, v]) => `, ${formatAngleHat(k)} = ${v}°`)
@@ -1536,7 +1980,9 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         continue;
       }
 
-      const isAcute = /nhọn/i.test(lower);
+      const isAcute = preKind === 'nhọn' || /\bnhọn\b/i.test(lower);
+      const isObtuse = preKind === 'tù' || /\btù\b/i.test(lower);
+      const triKind = isObtuse ? 'obtuse' : isAcute ? 'acute' : 'general';
       const sideInfo = Object.entries(sideLengths)
         .map(([k, v]) => `${k} = ${v}cm`)
         .join(', ');
@@ -1545,14 +1991,18 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         originalSentence: clause,
         commandType: 'TRIANGLE',
         geogebraCode: `TamGiac(${vertices.join(', ')}${sideInfo ? `, ${sideInfo}` : ''})`,
-        params: { vertices, kind: isAcute ? 'acute' : 'general', sideLengths, sideOrder },
+        params: { vertices, kind: triKind, sideLengths, sideOrder },
         pedagogicalNote: sideInfo
           ? `Dùng thước và compa dựng △${triName} thỏa mãn độ dài ${sideInfo}.`
+          : isObtuse
+          ? `Vẽ △${triName} có một góc tù. Bạn có thể kéo các đỉnh màu xanh để kiểm chứng tính tổng quát.`
           : isAcute
           ? `Vẽ △${triName} nhọn (cả 3 góc đều nhỏ hơn 90°). Bạn có thể kéo các đỉnh màu xanh để kiểm chứng tính tổng quát.`
           : `Vẽ △${triName} thường với 3 đỉnh tự do ${vertices.join(', ')}. Bạn có thể kéo thả trực tiếp các đỉnh để xem hình biến thiên.`,
         gtItem: sideInfo
           ? `△${triName} có ${sideInfo}`
+          : isObtuse
+          ? `△${triName} tù${orderInfo ? ` (${orderInfo})` : ''}`
           : isAcute
           ? `△${triName} nhọn${orderInfo ? ` (${orderInfo})` : ''}`
           : `△${triName}${orderInfo ? ` (${orderInfo})` : ''}`,
@@ -1562,26 +2012,31 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
 
     // 4A. OPPOSITE RAY ("Trên tia đối của tia MA lấy D (sao cho MD = MA)", "Lấy Q thuộc tia đối của tia BC", or "Kéo dài AM một đoạn MD = MA")
     const oppRayPointFirst = clause.match(
-      /(?:lấy|cho)\s+(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Z])(?:.*?sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm))?/i
+      /(?:lấy|cho)\s+(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Za-z]'?)(?:.*?sao cho\s+([A-Z]{2})\s*=\s*(?:(\d+(?:\.\d+)?)\s*\*?\s*([A-Z]{2})|([A-Z]{2}|\d+(?:\.\d+)?\s*cm)))?/i
     );
     const oppRayMatch =
       !oppRayPointFirst
         ? clause.match(
-            /tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Z]).*?lấy\s+(?:điểm\s+)?([A-Z])(?:.*?sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm))?/i
+            /tia đối\s+(?:của\s+)?(?:tia\s+)?([A-Z])([A-Za-z]'?).*?lấy\s+(?:điểm\s+)?([A-Z])(?:.*?sao cho\s+([A-Z]{2})\s*=\s*(?:(\d+(?:\.\d+)?)\s*\*?\s*([A-Z]{2})|([A-Z]{2}|\d+(?:\.\d+)?\s*cm)))?/i
           ) ||
           clause.match(
-            /kéo dài\s+(?:đoạn\s+|cạnh\s+|trung tuyến\s+)?([A-Z])([A-Z]).*?(?:lấy\s+(?:điểm\s+)?([A-Z])|một đoạn\s+([A-Z])([A-Z])\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm))/i
+            /kéo dài\s+(?:đoạn\s+|cạnh\s+|trung tuyến\s+)?([A-Z])([A-Z]).*?(?:lấy\s+(?:điểm\s+)?([A-Z])|một đoạn\s+([A-Z])([A-Z])\s*=\s*(?:(\d+(?:\.\d+)?)\s*\*?\s*([A-Z]{2})|([A-Z]{2}|\d+(?:\.\d+)?\s*cm)))/i
           )
         : null;
-    // 4B. SYMMETRIC MIDPOINT REFLECTION ("Lấy điểm D sao cho M là trung điểm của AD")
-    const reflMatch = clause.match(
-      /lấy\s+(?:điểm\s+)?([A-Z])\s+sao cho\s+([A-Z])\s+là\s+trung điểm\s+(?:của\s+)?(?:đoạn thẳng\s+)?([A-Z])([A-Z])/i
-    );
+    // 4B. SYMMETRIC MIDPOINT REFLECTION ("Lấy điểm D sao cho M là trung điểm của AD" / "Lấy D đối xứng với A qua M")
+    const reflMatch =
+      clause.match(
+        /lấy\s+(?:điểm\s+)?([A-Z])\s+sao cho\s+([A-Z])\s+là\s+trung điểm\s+(?:của\s+)?(?:đoạn thẳng\s+)?([A-Z])([A-Z])/i
+      ) ||
+      clause.match(
+        /(?:lấy|vẽ|gọi)?\s*(?:điểm\s+)?([A-Z])\s+(?:là\s+điểm\s+)?đối\s+xứng(?:\s+với|\s+của)\s+(?:điểm\s+)?([A-Z])\s+qua\s+(?:điểm\s+)?([A-Z])\b/i
+      );
 
     if (reflMatch) {
+      const isSym = /đối\s+xứng/i.test(reflMatch[0]);
       const point = reflMatch[1];
-      const origin = reflMatch[2];
-      const ref = reflMatch[3] === point ? reflMatch[4] : reflMatch[3];
+      const origin = isSym ? reflMatch[3] : reflMatch[2];
+      const ref = isSym ? reflMatch[2] : reflMatch[3] === point ? reflMatch[4] : reflMatch[3];
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'OPPOSITE_RAY_EQUAL',
@@ -1601,17 +2056,23 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       let equalP1: string | undefined;
       let equalP2: string | undefined;
       let lengthCm: number | undefined;
+      let mult: number | undefined;
       let isFreeOnRay = false;
 
       if (isExtend && oppRayMatch) {
-        // "Kéo dài AM một đoạn MD = MA": ref=A, origin=M
         ref = oppRayMatch[1];
         origin = oppRayMatch[2];
         if (oppRayMatch[4] && oppRayMatch[5]) {
           point = oppRayMatch[4] === origin ? oppRayMatch[5] : oppRayMatch[4];
         }
-        const eqRight = oppRayMatch[6];
-        if (eqRight) {
+        const multRaw = oppRayMatch[6];
+        const multSeg = oppRayMatch[7];
+        const eqRight = oppRayMatch[8];
+        if (multRaw && multSeg) {
+          mult = parseFloat(multRaw);
+          equalP1 = multSeg[0];
+          equalP2 = multSeg[1];
+        } else if (eqRight) {
           if (/cm/i.test(eqRight)) lengthCm = parseFloat(eqRight);
           else if (eqRight.length === 2) {
             equalP1 = eqRight[0];
@@ -1622,9 +2083,14 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         }
       } else {
         const lhs = oppRayPointFirst ? oppRayPointFirst[4] : oppRayMatch![4];
-        const rhs = oppRayPointFirst ? oppRayPointFirst[5] : oppRayMatch![5];
-        if (lhs && rhs) {
-          // Handle both "MD = MA", "MA = MD", and "CR = BQ"
+        const multRaw = oppRayPointFirst ? oppRayPointFirst[5] : oppRayMatch![5];
+        const multSeg = oppRayPointFirst ? oppRayPointFirst[6] : oppRayMatch![6];
+        const rhs = oppRayPointFirst ? oppRayPointFirst[7] : oppRayMatch![7];
+        if (lhs && multRaw && multSeg) {
+          mult = parseFloat(multRaw);
+          equalP1 = multSeg[0];
+          equalP2 = multSeg[1];
+        } else if (lhs && rhs) {
           const otherSide = lhs.includes(point) ? rhs : lhs;
           if (/cm/i.test(otherSide)) lengthCm = parseFloat(otherSide);
           else if (otherSide.length === 2) {
@@ -1632,86 +2098,139 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
             equalP2 = otherSide[1];
           }
         } else {
-          // Arbitrary point on opposite ray (no fixed equality yet — e.g., first half of "BQ = CR")
           isFreeOnRay = true;
         }
       }
 
+      const eqStr = lengthCm
+        ? `${lengthCm}cm`
+        : `${mult && mult !== 1 ? mult : ''}${equalP1 || ''}${equalP2 || ''}`;
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'OPPOSITE_RAY_EQUAL',
         geogebraCode: isFreeOnRay
           ? `TiaDoi(${point}, ${origin}, ${ref})`
-          : `TiaDoiBangDoan(${point}, ${origin}, ${ref}, bang=${lengthCm ? `${lengthCm}cm` : `${equalP1}${equalP2}`})`,
-        params: { point, origin, ref, equalP1, equalP2, lengthCm, isFreeOnRay, partLabel },
+          : `TiaDoiBangDoan(${point}, ${origin}, ${ref}, bang=${eqStr})`,
+        params: { point, origin, ref, equalP1, equalP2, lengthCm, mult, isFreeOnRay, partLabel },
         pedagogicalNote: isFreeOnRay
           ? `Kéo dài đoạn ${ref}${origin} qua ${origin} để tạo tia đối của tia ${origin}${ref}, lấy điểm ${point} nằm trên tia đối đó (bạn có thể kéo ${point} dọc theo tia).`
-          : `Kéo dài đoạn ${ref}${origin} qua ${origin} để tạo tia đối của tia ${origin}${ref}, sau đó dùng compa đo đoạn ${lengthCm ? `${lengthCm}cm` : `${equalP1}${equalP2}`} đặt từ ${origin} lấy điểm ${point}.`,
+          : `Kéo dài đoạn ${ref}${origin} qua ${origin} để tạo tia đối của tia ${origin}${ref}, sau đó dùng compa đo đoạn ${eqStr} đặt từ ${origin} lấy điểm ${point}.`,
         gtItem: isFreeOnRay
           ? `${point} ∈ tia đối của tia ${origin}${ref}`
-          : `${point} ∈ tia đối của tia ${origin}${ref}; ${origin}${point} = ${lengthCm ? `${lengthCm}cm` : `${equalP1}${equalP2}`}`,
+          : `${point} ∈ tia đối của tia ${origin}${ref}; ${origin}${point} = ${eqStr}`,
       });
       continue;
     }
 
-    // 5A. POINT ON SEGMENT / RAY EQUAL TO SEGMENT OR LENGTH (optional cạnh/đoạn thẳng, supports ∈)
+    // 5A. POINT ON SEGMENT / RAY EQUAL TO SEGMENT OR LENGTH (supports rays Ox/Ox', multipliers AC = 2AB)
     const pointOnSegEqual = clause.match(
-      /(?:trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Z]).*?lấy\s+(?:điểm\s+)?([A-Z])|(?:lấy|cho)\s+(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Z])).*?sao cho\s+([A-Z]{2})\s*=\s*([A-Z]{2}|\d+(?:\.\d+)?\s*cm)/i
+      /(?:trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Za-z]'?).*?lấy\s+(?:điểm\s+)?([A-Z])|(?:lấy|cho|xác\s+định)\s+(?:điểm\s+)?([A-Z])\s+(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)).*?sao cho\s+([A-Z]{2})\s*=\s*(?:(\d+(?:\.\d+)?)\s*\*?\s*([A-Z]{2})|([A-Z]{2}|\d+(?:\.\d+)?\s*cm))/i
     );
     if (pointOnSegEqual && !/trung điểm|phân giác/i.test(lower)) {
       const start = pointOnSegEqual[1] || pointOnSegEqual[5];
       const end = pointOnSegEqual[2] || pointOnSegEqual[6];
       const point = pointOnSegEqual[3] || pointOnSegEqual[4];
       const lhs = pointOnSegEqual[7];
-      const rhs = pointOnSegEqual[8];
-
-      // Determine which side of "=" contains the new point (handles both BE = BA, AE = AF, and AF = AE!)
-      const hasNewOnLeft = lhs.includes(point);
-      const newSeg = hasNewOnLeft ? lhs : rhs;
-      const refSeg = hasNewOnLeft ? rhs : lhs;
+      const multRaw = pointOnSegEqual[8];
+      const multSeg = pointOnSegEqual[9];
+      const rhs = pointOnSegEqual[10];
 
       let actualStart = start;
       let actualEnd = end;
-      if (newSeg.includes(end) && !newSeg.includes(start)) {
-        actualStart = end;
-        actualEnd = start;
-      }
-
       let equalP1: string | undefined;
       let equalP2: string | undefined;
       let lengthCm: number | undefined;
-      if (/cm/i.test(refSeg)) {
-        lengthCm = parseFloat(refSeg);
-      } else if (refSeg.length === 2) {
-        equalP1 = refSeg[0];
-        equalP2 = refSeg[1];
+      let mult: number | undefined;
+
+      if (multRaw && multSeg) {
+        mult = parseFloat(multRaw);
+        equalP1 = multSeg[0];
+        equalP2 = multSeg[1];
+      } else {
+        const hasNewOnLeft = lhs.includes(point);
+        const newSeg = hasNewOnLeft ? lhs : rhs;
+        const refSeg = hasNewOnLeft ? rhs : lhs;
+
+        if (!/^[a-z]/.test(end) && newSeg.includes(end) && !newSeg.includes(start)) {
+          actualStart = end;
+          actualEnd = start;
+        }
+
+        if (/cm/i.test(refSeg)) {
+          lengthCm = parseFloat(refSeg);
+        } else if (refSeg.length === 2) {
+          equalP1 = refSeg[0];
+          equalP2 = refSeg[1];
+        }
       }
 
+      const eqStr = lengthCm
+        ? `${lengthCm}cm`
+        : `${mult && mult !== 1 ? mult : ''}${equalP1 || ''}${equalP2 || ''}`;
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'POINT_ON_SEGMENT_EQUAL',
-        geogebraCode: `DiemBangDoan(${point}, ${actualStart}, ${actualEnd}, bang=${lengthCm ? `${lengthCm}cm` : `${equalP1}${equalP2}`})`,
-        params: { point, start: actualStart, end: actualEnd, equalP1, equalP2, lengthCm, partLabel },
-        pedagogicalNote: `Đặt mũi compa tại ${actualStart}, mở khẩu độ bằng ${lengthCm ? `${lengthCm}cm` : `đoạn ${equalP1}${equalP2}`} rồi đánh dấu điểm ${point} nằm trên ${actualStart}${actualEnd}.`,
-        gtItem: `${point} ∈ ${start}${end}; ${actualStart}${point} = ${lengthCm ? `${lengthCm}cm` : `${equalP1}${equalP2}`}`,
+        geogebraCode: `DiemBangDoan(${point}, ${actualStart}, ${actualEnd}, bang=${eqStr})`,
+        params: { point, start: actualStart, end: actualEnd, equalP1, equalP2, lengthCm, mult, partLabel },
+        pedagogicalNote: `Đặt mũi compa tại ${actualStart}, mở khẩu độ bằng ${lengthCm ? `${lengthCm}cm` : `${mult && mult !== 1 ? `${mult} lần ` : ''}đoạn ${equalP1}${equalP2}`} rồi đánh dấu điểm ${point} nằm trên ${actualStart}${actualEnd}.`,
+        gtItem: `${point} ∈ ${start}${end}; ${actualStart}${point} = ${eqStr}`,
       });
       continue;
     }
 
-    // 5B. ARBITRARY POINT ON SEGMENT OR INSIDE TRIANGLE ("Trên cạnh BC lấy điểm M" / "Lấy điểm E thuộc AB")
-    const arbPointOnSeg = clause.match(
-      /(?:trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Z]).*?lấy\s+(?:điểm\s+)?([A-Z])|(?:lấy|cho)\s+(?:điểm\s+)?([A-Z])\s+(?:bất kì\s+)?(?:trên|thuộc|nằm trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Z]))/i
+    // 5A-2. POINT BETWEEN TWO POINTS ("Điểm M nằm giữa A và B")
+    const betweenMatch = clause.match(
+      /(?:lấy|cho|gọi|biết)?\s*(?:điểm\s+)?([A-Z])\s+nằm\s+giữa\s+(?:hai\s+điểm\s+)?([A-Z])\s*(?:và|,)\s*([A-Z])\b/i
     );
-    if (arbPointOnSeg && !/trung điểm|phân giác/i.test(lower)) {
-      const start = arbPointOnSeg[1] || arbPointOnSeg[5];
-      const end = arbPointOnSeg[2] || arbPointOnSeg[6];
-      const point = arbPointOnSeg[3] || arbPointOnSeg[4];
+    if (betweenMatch) {
+      const point = betweenMatch[1];
+      const start = betweenMatch[2];
+      const end = betweenMatch[3];
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'POINT_ON_SEGMENT',
         geogebraCode: `DiemTrenDoan(${point}, ${start}, ${end})`,
-        params: { point, start, end, ratio: 0.3, partLabel },
-        pedagogicalNote: `Lấy một điểm ${point} nằm trên cạnh ${start}${end} (không trùng với hai đầu mút). Bạn có thể kéo điểm ${point} dọc theo ${start}${end}.`,
+        params: { point, start, end, ratio: 0.42, partLabel },
+        pedagogicalNote: `Lấy điểm ${point} nằm trên đoạn thẳng nối giữa ${start} và ${end}.`,
+        gtItem: `${point} nằm giữa ${start} và ${end}`,
+      });
+      continue;
+    }
+
+    // 5B. ARBITRARY POINT ON SEGMENT/RAY OR INSIDE TRIANGLE
+    const arbPointOnSeg =
+      clause.match(
+        /(?:trên\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Za-z]'?).*?lấy\s+(?:điểm\s+)?([A-Z])|(?:lấy|cho|gọi|xác\s+định)\s+(?:điểm\s+)?([A-Z])\s+(?:bất\s+k[ìỳ]\s+|tùy\s+ý\s+)?(?:trên|thuộc|nằm\s+trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Za-z]'?))/i
+      ) ||
+      (!/trung điểm|trọng tâm|trực tâm|hình chiếu|giao điểm|phân giác|đối xứng|tia đối/i.test(lower)
+        ? clause.match(
+            /^(?:điểm\s+)?([A-Z])\s+(?:thuộc|nằm\s+trên|∈)\s+(?:(?:cạnh|đoạn thẳng|đoạn|tia|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)\b/i
+          )
+        : null);
+    if (arbPointOnSeg && !/trung điểm|phân giác|tia đối|trung trực/i.test(lower)) {
+      let start: string;
+      let end: string;
+      let point: string;
+      if (arbPointOnSeg.length <= 4) {
+        point = arbPointOnSeg[1];
+        start = arbPointOnSeg[2];
+        end = arbPointOnSeg[3];
+      } else {
+        start = arbPointOnSeg[1] || arbPointOnSeg[5];
+        end = arbPointOnSeg[2] || arbPointOnSeg[6];
+        point = arbPointOnSeg[3] || arbPointOnSeg[4];
+      }
+      const segKey = [start, end].sort().join('-');
+      const count = onSegmentCounts[segKey] || 0;
+      onSegmentCounts[segKey] = count + 1;
+      const ratioPool = [0.32, 0.68, 0.5, 0.22, 0.78];
+      const ratio = ratioPool[count % ratioPool.length];
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'POINT_ON_SEGMENT',
+        geogebraCode: `DiemTrenDoan(${point}, ${start}, ${end})`,
+        params: { point, start, end, ratio, partLabel },
+        pedagogicalNote: `Lấy một điểm ${point} nằm trên ${start}${end}. Bạn có thể kéo điểm ${point} dọc theo ${start}${end}.`,
         gtItem: `${point} ∈ ${start}${end}`,
       });
       continue;
@@ -1732,12 +2251,17 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 6A. MEDIAN ("Vẽ đường trung tuyến AM của △ABC")
+    // 6A. MEDIAN ("Vẽ đường trung tuyến AM của △ABC" or "Kẻ trung tuyến từ đỉnh A cắt BC tại M")
     const medMatch = clause.match(/(?:đường\s+)?trung tuyến\s+([A-Z])([A-Z])/i);
-    if (medMatch) {
-      const vertex = medMatch[1];
-      const mid = medMatch[2];
-      const [p1, p2] = getOtherVertices(knownTriangle, vertex);
+    const medFromVertexMatch = !medMatch
+      ? clause.match(/(?:đường\s+)?trung tuyến\s+(?:từ\s+(?:đỉnh\s+)?)?([A-Z])\s+cắt\s+([A-Z])([A-Z])\s+tại\s+([A-Z])/i)
+      : null;
+    if (medMatch || medFromVertexMatch) {
+      const vertex = medMatch ? medMatch[1] : medFromVertexMatch![1];
+      const mid = medMatch ? medMatch[2] : medFromVertexMatch![4];
+      const [p1, p2] = medFromVertexMatch
+        ? [medFromVertexMatch[2], medFromVertexMatch[3]]
+        : getOtherVertices(knownTriangle, vertex);
       addStep({
         originalSentence: clause,
         commandType: 'MEDIAN',
@@ -1749,8 +2273,10 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 6B. MIDPOINT (supports "M là trung điểm của cạnh/đoạn thẳng BC" and "M là trung điểm BC")
-    const midMatch = clause.match(/([A-Z])\s+là\s+trung điểm\s+(?:của\s+)?(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z])([A-Z])/i);
+    // 6B. MIDPOINT (supports "M là trung điểm BC", "Lấy/Vẽ/Xác định trung điểm M của BC")
+    const midMatch =
+      clause.match(/([A-Z])\s+là\s+trung điểm\s+(?:của\s+)?(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z])([A-Z])/i) ||
+      clause.match(/(?:lấy|vẽ|kẻ|xác định|gọi)\s+trung điểm\s+([A-Z])\s+(?:của\s+)?(?:cạnh|đoạn thẳng|đoạn)?\s*([A-Z])([A-Z])/i);
     if (midMatch) {
       const point = midMatch[1];
       const p1 = midMatch[2];
@@ -1804,13 +2330,13 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
     if (/phân giác/i.test(lower)) {
       const plainClause = stripAngleHats(clause);
 
-      // 7A. TWO INTERSECTING BISECTORS ("Tia phân giác của xÂB và tia phân giác của yB̂A cắt nhau tại I" / "Gọi I là giao điểm hai tia phân giác của góc B và góc C")
+      // Angle token matcher restricted to 3-letter angle (ABC, xOy, xOy') or single uppercase vertex (A, B, C) — never Vietnamese words like "tam"
       const twoBisMatch = plainClause.match(
-        /[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+hai|\s+2)?(?:\s+góc|\s*∠)?\s+([A-Za-z]{1,3})\b\s*(?:,|và)\s*(?:(?:tia|đường)\s+phân giác(?:\s+trong)?\s+)?(?:của\s+)?(?:góc\s+|∠\s*)?([A-Za-z]{1,3})\b.*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z])\b/
+        /[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+hai|\s+2)?(?:\s+góc|\s*∠)?\s+([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ'])\s*(?:,|và)\s*(?:(?:tia|đường)\s+phân giác(?:\s+trong)?\s+)?(?:của\s+)?(?:góc\s+|∠\s*)?([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ']).*?(?:cắt nhau|giao nhau)\s+tại\s+([A-Z])\b/
       );
       const twoBisInterMatch = !twoBisMatch
         ? plainClause.match(
-            /([A-Z])\s+là\s+giao điểm\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:tia\s+|đường\s+)?phân giác(?:\s+trong)?(?:\s+của)?(?:\s+hai|\s+2)?(?:\s+góc|\s*∠)?\s+([A-Za-z]{1,3})\b\s*(?:,|và)\s*(?:góc\s+|∠\s*)?([A-Za-z]{1,3})\b/
+            /([A-Z])\s+là\s+giao điểm\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:tia\s+|đường\s+)?phân giác(?:\s+trong)?(?:\s+của)?(?:\s+hai|\s+2)?(?:\s+góc|\s*∠)?\s+([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ'])\s*(?:,|và)\s*(?:góc\s+|∠\s*)?([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ'])/
           )
         : null;
       if (twoBisMatch || twoBisInterMatch) {
@@ -1819,10 +2345,11 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         const point = twoBisMatch ? twoBisMatch[3] : twoBisInterMatch![1];
 
         const resolveAng = (raw: string): { rayA: string; vertex: string; rayB: string } => {
-          if (raw.length === 3) {
-            return { rayA: raw[0], vertex: raw[1], rayB: raw[2] };
+          const clean = raw.replace(/'/g, '');
+          if (clean.length === 3) {
+            return { rayA: clean[0], vertex: clean[1], rayB: raw.endsWith("'") ? raw.slice(2) : clean[2] };
           }
-          const v = raw[0].toUpperCase();
+          const v = clean[0].toUpperCase();
           const [r1, r2] = getOtherVertices(knownTriangle, v);
           return { rayA: r1, vertex: v, rayB: r2 };
         };
@@ -1852,27 +2379,26 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         continue;
       }
 
-      // 7B. POINT ON ANGLE BISECTOR ("N là một điểm thuộc tia phân giác của góc xÔy" / "Trên tia phân giác của góc xÔy lấy điểm N")
+      // 7B. POINT ON ANGLE BISECTOR / SINGLE ANGLE BISECTOR
       const bisPointFirst = plainClause.match(
-        /(?:(?:[Cc]ho|[Ll]ấy|[Gg]ọi)\s+)?(?:một\s+)?(?:điểm\s+)?\b([A-Z])\b\s+(?:là\s+(?:một\s+)?điểm\s+)?(?:nằm\s+)?(?:trên|thuộc|∈)\s+(?:tia\s+|đường\s+)?[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+(?:góc\s+đó|nó|(?:góc\s+|∠\s*)?([A-Za-z]{1,3})\b))?/
+        /(?:(?:[Cc]ho|[Ll]ấy|[Gg]ọi)\s+)?(?:một\s+)?(?:điểm\s+)?\b([A-Z])\b\s+(?:là\s+(?:một\s+)?điểm\s+)?(?:nằm\s+)?(?:trên|thuộc|∈)\s+(?:tia\s+|đường\s+)?[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+(?:góc\s+đó|nó|(?:góc\s+|∠\s*)?([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ'])))?/
       );
       const bisRayPoint = !bisPointFirst
         ? plainClause.match(
-            /[Tt]rên\s+(?:tia\s+|đường\s+)?[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+(?:góc\s+đó|nó|(?:góc\s+|∠\s*)?([A-Za-z]{1,3})\b))?\s+lấy\s+(?:một\s+)?(?:điểm\s+)?\b([A-Z])\b/
+            /[Tt]rên\s+(?:tia\s+|đường\s+)?[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+(?:góc\s+đó|nó|(?:góc\s+|∠\s*)?([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ'])))?\s+lấy\s+(?:một\s+)?(?:điểm\s+)?\b([A-Z])\b/
           )
         : null;
       const bisPre = plainClause.match(
-        /(?:[Tt]ia|[Đđ]ường thẳng|[Đđ]oạn thẳng)?\s*\b([A-Z])([A-Za-z])\b\s+là\s+(?:tia\s+|đường\s+)?phân giác(?:\s+trong)?(?:\s+của)?(?:\s+góc|\s*∠)?\s+([A-Za-z]{1,3}|đó|nó)\b/
+        /(?:[Tt]ia|[Đđ]ường thẳng|[Đđ]oạn thẳng)?\s*\b([A-Z])([A-Za-z]'?)(?![A-Za-zÀ-ỹ'])\s+là\s+(?:tia\s+|đường\s+)?phân giác(?:\s+trong)?(?:\s+(?:của)?(?:\s+góc|\s*∠)?\s+([A-Za-z][A-Z][A-Za-z]'?|[A-Z]|đó|nó)(?![A-Za-zÀ-ỹ']))?/
       );
       const bisA = plainClause.match(
-        /[Pp]hân giác(?:\s+trong)?\s+\b([A-Z])([A-Za-z])\b(?:\s+của)?(?:\s+góc|\s*∠)?(?:\s+([A-Za-z]{1,3})\b)?/
+        /[Pp]hân giác(?:\s+trong)?\s+\b([A-Z])([A-Za-z]'?)(?![A-Za-zÀ-ỹ'])(?:\s+của)?(?:\s+góc|\s*∠)?(?:\s+([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ']))?(?:.*?cắt\s+(?:cạnh\s+(?:đối diện\s+)?|đoạn thẳng\s+|đường thẳng\s+)?([A-Z])([A-Z])\s+tại\s+([A-Z]))?/
       );
       const bisB = plainClause.match(
-        /[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+góc|\s*∠)?\s+([A-Za-z]{1,3})\b(?:.*?cắt\s+(?:cạnh\s+(?:đối diện\s+)?|đoạn thẳng\s+|đường thẳng\s+)?([A-Z])([A-Z])\s+tại\s+([A-Z]))?/
+        /[Pp]hân giác(?:\s+trong)?(?:\s+của)?(?:\s+góc|\s*∠)?\s+([A-Za-z][A-Z][A-Za-z]'?|[A-Z])(?![A-Za-zÀ-ỹ'])(?:.*?cắt\s+(?:cạnh\s+(?:đối diện\s+)?|đoạn thẳng\s+|đường thẳng\s+)?([A-Z])([A-Z])\s+tại\s+([A-Z]))?/
       );
       const cutParen = plainClause.match(/\(\s*([A-Z])\s*(?:∈|thuộc)\s*([A-Z])([A-Z])\s*\)/i);
 
-      // Guard: only emit ANGLE_BISECTOR when a genuine bisector pattern matched (never fabricate a default AD on BC!)
       if (bisPointFirst || bisRayPoint || bisPre || bisA || bisB) {
         let vertex = knownAngle?.vertex || knownTriangle[0] || 'A';
         let point = 'D';
@@ -1882,14 +2408,23 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         let cutP2: string | undefined;
         let isPointOnBisector = false;
 
+        const applyThreeLetterAngle = (ang: string) => {
+          const clean = ang.replace(/'/g, '');
+          if (clean.length === 3) {
+            ray1 = ang[0];
+            vertex = ang[1];
+            ray2 = ang.slice(2);
+            return true;
+          }
+          return false;
+        };
+
         if (bisPointFirst || bisRayPoint) {
           isPointOnBisector = true;
           point = bisPointFirst ? bisPointFirst[1] : bisRayPoint![2];
           const ang = (bisPointFirst ? bisPointFirst[2] : bisRayPoint![1]) || '';
-          if (ang.length === 3) {
-            ray1 = ang[0];
-            vertex = ang[1];
-            ray2 = ang[2];
+          if (applyThreeLetterAngle(ang)) {
+            // resolved
           } else if (ang.length === 1 && /^[A-Z]$/.test(ang)) {
             vertex = ang;
             if (knownAngle && knownAngle.vertex === vertex) {
@@ -1906,11 +2441,9 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         } else if (bisPre) {
           vertex = bisPre[1];
           point = bisPre[2];
-          const ang = bisPre[3];
-          if (ang.length === 3) {
-            ray1 = ang[0];
-            vertex = ang[1];
-            ray2 = ang[2];
+          const ang = bisPre[3] || '';
+          if (applyThreeLetterAngle(ang)) {
+            // resolved
           } else if (knownAngle && knownAngle.vertex === vertex) {
             ray1 = knownAngle.ray1;
             ray2 = knownAngle.ray2;
@@ -1921,23 +2454,22 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
           vertex = bisA[1];
           point = bisA[2];
           const ang = bisA[3] || '';
-          if (ang.length === 3) {
-            ray1 = ang[0];
-            vertex = ang[1];
-            ray2 = ang[2];
+          if (applyThreeLetterAngle(ang)) {
+            // resolved
           } else if (knownAngle && knownAngle.vertex === vertex) {
             ray1 = knownAngle.ray1;
             ray2 = knownAngle.ray2;
           } else {
             [ray1, ray2] = getOtherVertices(knownTriangle, vertex);
           }
+          if (bisA[4] && bisA[5] && bisA[6]) {
+            cutP1 = bisA[4];
+            cutP2 = bisA[5];
+            point = bisA[6];
+          }
         } else if (bisB) {
           const ang = bisB[1];
-          if (ang.length === 3) {
-            ray1 = ang[0];
-            vertex = ang[1];
-            ray2 = ang[2];
-          } else {
+          if (!applyThreeLetterAngle(ang)) {
             vertex = ang[0];
             [ray1, ray2] = getOtherVertices(knownTriangle, vertex);
           }
@@ -2005,31 +2537,49 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         continue;
       }
 
-      const pbMatch = clause.match(
-        /trung trực\s+(?:([a-z])\s+)?(?:của\s+)?(?:đoạn thẳng|cạnh|đoạn)?\s*([A-Z])([A-Z])(?:.*?cắt\s+(?:cạnh|đoạn thẳng|đường thẳng)?\s*([A-Z])([A-Z])\s+tại\s+([A-Z]))?/i
+      const pbTwoCutMatch = clause.match(
+        /trung trực\s+(?:([a-z])\s+)?(?:của\s+)?(?:đoạn thẳng|cạnh|đoạn)?\s*([A-Z])([A-Z]).*?cắt\s+(?:cạnh|đoạn thẳng|đường thẳng)?\s*([A-Z])([A-Z])\s+tại\s+([A-Z])\s*(?:,|và)\s*(?:cắt\s+)?(?:cạnh|đoạn thẳng|đường thẳng)?\s*([A-Z])([A-Z])\s+tại\s+([A-Z])/i
       );
-      const lineNameMatch = clause.match(/gọi\s+([a-z])\s+là\s+(?:đường\s+)?trung trực/i);
-      const lineName = lineNameMatch?.[1] || pbMatch?.[1] || 'd';
-      const p1 = pbMatch?.[2] || knownTriangle[1] || 'B';
-      const p2 = pbMatch?.[3] || knownTriangle[2] || 'C';
-      const cutP1 = pbMatch?.[4];
-      const cutP2 = pbMatch?.[5];
-      const intersectPoint = pbMatch?.[6];
+      const pbMatch = !pbTwoCutMatch
+        ? clause.match(
+            /trung trực\s+(?:([a-z])\s+)?(?:của\s+)?(?:đoạn thẳng|cạnh|đoạn)?\s*([A-Z])([A-Z])(?:.*?cắt\s+(?:cạnh|đoạn thẳng|đường thẳng)?\s*([A-Z])([A-Z])\s+tại\s+([A-Z]))?/i
+          )
+        : null;
+      const lineNameMatch = clause.match(/(?:gọi|vẽ|kẻ)\s+(?:đường thẳng\s+)?([a-z])\s+là\s+(?:đường\s+)?trung trực/i);
+      const lineName = lineNameMatch?.[1] || pbTwoCutMatch?.[1] || pbMatch?.[1] || 'd';
+      const p1 = pbTwoCutMatch?.[2] || pbMatch?.[2] || knownTriangle[1] || 'B';
+      const p2 = pbTwoCutMatch?.[3] || pbMatch?.[3] || knownTriangle[2] || 'C';
+      const cutP1 = pbTwoCutMatch?.[4] || pbMatch?.[4];
+      const cutP2 = pbTwoCutMatch?.[5] || pbMatch?.[5];
+      const intersectPoint = pbTwoCutMatch?.[6] || pbMatch?.[6];
+      const cut2P1 = pbTwoCutMatch?.[7];
+      const cut2P2 = pbTwoCutMatch?.[8];
+      const intersectPoint2 = pbTwoCutMatch?.[9];
 
       addStep({
         originalSentence: clause,
         commandType: 'PERPENDICULAR_BISECTOR',
         geogebraCode: `TrungTruc(${lineName}, ${p1}, ${p2}${intersectPoint ? `, cat=${intersectPoint}` : ''})`,
-        params: { lineName, p1, p2, cutP1, cutP2, intersectPoint },
-        pedagogicalNote: `Lấy trung điểm đoạn ${p1}${p2}, sau đó dùng êke kẻ đường thẳng ${lineName} vuông góc với ${p1}${p2} ngay tại trung điểm đó${intersectPoint ? ` cắt ${cutP1}${cutP2} tại ${intersectPoint}` : ''}.`,
-        gtItem: `${lineName} là đường trung trực của ${p1}${p2}${intersectPoint ? ` (${intersectPoint} = ${lineName} ∩ ${cutP1}${cutP2})` : ''}`,
+        params: {
+          lineName,
+          p1,
+          p2,
+          cutP1,
+          cutP2,
+          intersectPoint,
+          cut2P1,
+          cut2P2,
+          intersectPoint2,
+        },
+        pedagogicalNote: `Lấy trung điểm đoạn ${p1}${p2}, sau đó dùng êke kẻ đường thẳng ${lineName} vuông góc với ${p1}${p2} ngay tại trung điểm đó${intersectPoint ? ` cắt ${cutP1}${cutP2} tại ${intersectPoint}` : ''}${intersectPoint2 ? ` và cắt ${cut2P1}${cut2P2} tại ${intersectPoint2}` : ''}.`,
+        gtItem: `${lineName} là đường trung trực của ${p1}${p2}${intersectPoint ? ` (${intersectPoint} = ${lineName} ∩ ${cutP1}${cutP2}${intersectPoint2 ? `, ${intersectPoint2} = ${lineName} ∩ ${cut2P1}${cut2P2}` : ''})` : ''}`,
       });
       continue;
     }
 
     // 9. PERPENDICULAR / ORTHOGONAL PROJECTION / ALTITUDE
     const projMatch = clause.match(
-      /\b([A-Z])\s+là\s+hình chiếu(?:\s+vuông góc)?\s+của\s+([A-Z])\s+(?:trên|xuống|lên)\s+(?:(?:đường thẳng|cạnh|đoạn thẳng|tia)\s+)?([A-Z])([A-Za-z])\b/
+      /\b([A-Z])\s+là\s+hình chiếu(?:\s+vuông góc)?\s+của\s+([A-Z])\s+(?:trên|xuống|lên)\s+(?:(?:đường thẳng|cạnh|đoạn thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\b/
     );
     if (projMatch) {
       const foot = projMatch[1];
@@ -2047,14 +2597,49 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
+    // Dual-cut perpendicular ("Qua M kẻ đường thẳng vuông góc với Oz cắt Ox, Oy lần lượt tại A và B")
+    const perpTwoCutResp = clause.match(
+      /(?:(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+)?(?:[Kk]ẻ|[Vv]ẽ|[Dd]ựng)\s+(?:đường(?:\s+thẳng)?\s+(?:đi\s+qua\s+([A-Z])\s+(?:và\s+)?)?)?[Vv]uông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?).*?cắt\s+(?:(?:hai\s+)?(?:tia|cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)\s*(?:,|và)\s*(?:(?:tia|cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)\s+(?:lần lượt\s+)?tại\s+([A-Z])\s*(?:,|và)\s*([A-Z])\b/
+    );
+    const perpTwoCutSep = !perpTwoCutResp
+      ? clause.match(
+          /(?:(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+)?(?:[Kk]ẻ|[Vv]ẽ|[Dd]ựng)\s+(?:đường(?:\s+thẳng)?\s+(?:đi\s+qua\s+([A-Z])\s+(?:và\s+)?)?)?[Vv]uông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?).*?cắt\s+(?:(?:tia|cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])\s*(?:,|và)\s*(?:cắt\s+)?(?:(?:tia|cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])\b/
+        )
+      : null;
+
+    if (perpTwoCutResp || perpTwoCutSep) {
+      const from = (perpTwoCutResp ? perpTwoCutResp[1] || perpTwoCutResp[2] : perpTwoCutSep![1] || perpTwoCutSep![2]) || 'M';
+      const lineP1 = perpTwoCutResp ? perpTwoCutResp[3] : perpTwoCutSep![3];
+      const lineP2 = perpTwoCutResp ? perpTwoCutResp[4] : perpTwoCutSep![4];
+      const cutP1 = perpTwoCutResp ? perpTwoCutResp[5] : perpTwoCutSep![5];
+      const cutP2 = perpTwoCutResp ? perpTwoCutResp[6] : perpTwoCutSep![6];
+      const foot = perpTwoCutResp ? perpTwoCutResp[9] : perpTwoCutSep![7];
+      const cut2P1 = perpTwoCutResp ? perpTwoCutResp[7] : perpTwoCutSep![8];
+      const cut2P2 = perpTwoCutResp ? perpTwoCutResp[8] : perpTwoCutSep![9];
+      const foot2 = perpTwoCutResp ? perpTwoCutResp[10] : perpTwoCutSep![10];
+
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'PERPENDICULAR',
+        geogebraCode: `VuongGocCat(${from}, ${lineP1}${lineP2}, ${foot}, ${foot2})`,
+        params: { foot, foot2, from, lineP1, lineP2, cutP1, cutP2, cut2P1, cut2P2, partLabel },
+        pedagogicalNote: `Qua ${from}, dùng êke kẻ đường thẳng vuông góc với ${lineP1}${lineP2} cắt ${cutP1}${cutP2} tại ${foot} và cắt ${cut2P1}${cut2P2} tại ${foot2}.`,
+        gtItem: `${foot}${foot2} ⊥ ${lineP1}${lineP2} (${foot} ∈ ${cutP1}${cutP2}, ${foot2} ∈ ${cut2P1}${cut2P2})`,
+      });
+      continue;
+    }
+
     const perpSymMatch = clause.match(
-      /\b([A-Z])([A-Z])\s*(?:⊥|[Vv]uông\s+[Gg]óc(?:\s+[Vv]ới)?)\s*(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z])\b(?:\s*(?:tại\s+([A-Z])\b|\(\s*([A-Z])\s*(?:∈|thuộc)\s*(?:tia\s+)?[A-Z][A-Za-z]\s*\)))?/
+      /(?:\b(?:tia|đoạn thẳng|đoạn|cạnh|đường thẳng)\s+)?\b([A-Z])([A-Za-z]'?)\b\s*(?:⊥|[Vv]uông\s+[Gg]óc(?:\s+[Vv]ới)?)\s*(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\b(?:\s*(?:tại\s+([A-Z])\b|\(\s*([A-Z])\s*(?:∈|thuộc)\s*(?:tia\s+)?[A-Z][A-Za-z]'?\s*\)))?/
     );
     const perpAtPointCutMatch = clause.match(
-      /[Vv]uông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z])\s+tại\s+([A-Z]).*?cắt\s+(?:(?:tia|cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Za-z])\s+tại\s+([A-Z])/
+      /[Vv]uông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z]).*?cắt\s+(?:(?:tia|cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])/
+    );
+    const perpThroughWordMatch = clause.match(
+      /(?:[Kk]ẻ|[Vv]ẽ|[Dd]ựng)\s+(?:đường(?:\s+thẳng)?\s+(?:\([a-z]\)|[a-z])?\s*(?:đi\s+)?)?qua\s+([A-Z])\s+(?:và\s+)?vuông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)(?:\s+tại\s+([A-Z])\b|\s*.*?cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])\b)?/
     );
     const perpWordMatch = clause.match(
-      /(?:(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+)?(?:[Kk]ẻ|[Vv]ẽ|[Hh]ạ)\s+(?:đường(?:\s+thẳng)?\s+|đoạn(?:\s+thẳng)?\s+)?(?:([A-Z])([A-Z])\s+)?vuông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z])\b(?:\s*(?:tại\s+([A-Z])\b|\(\s*([A-Z])\s*(?:∈|thuộc)\s*(?:tia\s+)?[A-Z][A-Za-z]\s*\)|(?:.*?cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z])\s+tại\s+([A-Z])\b)))?/
+      /(?:(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+)?(?:[Kk]ẻ|[Vv]ẽ|[Hh]ạ|[Dd]ựng)\s+(?:đường(?:\s+thẳng)?\s+|đoạn(?:\s+thẳng)?\s+)?(?:([A-Z])([A-Z])\s+)?vuông góc\s+(?:với\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\b(?:\s*(?:tại\s+([A-Z])\b|\(\s*([A-Z])\s*(?:∈|thuộc)\s*(?:tia\s+)?[A-Z][A-Za-z]'?\s*\)|(?:.*?cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])\b)))?/
     );
     const altMatch = clause.match(/[Đđ]ường cao\s+([A-Z])([A-Z])\b/);
 
@@ -2082,16 +2667,38 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       const lineP1 = perpSymMatch[3];
       const lineP2 = perpSymMatch[4];
       const explicitFoot = perpSymMatch[5] || perpSymMatch[6];
-      const foot = explicitFoot || segB;
+      let foot = explicitFoot || segB;
       const from = foot === segB ? segA : segB;
+      if (foot === from && explicitFoot) {
+        foot = `_perp_${steps.length + 1}`;
+      }
 
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'PERPENDICULAR',
         geogebraCode: `VuongGoc(${foot}, ${from}, ${lineP1}, ${lineP2})`,
         params: { foot, from, lineP1, lineP2, partLabel },
-        pedagogicalNote: `Từ điểm ${from}, đặt êke kẻ đoạn ${from}${foot} vuông góc với cạnh ${lineP1}${lineP2} tại chân đường vuông góc ${foot} và ký hiệu góc vuông 90°.`,
-        gtItem: `${from}${foot} ⊥ ${lineP1}${lineP2} tại ${foot}`,
+        pedagogicalNote: `Từ điểm ${from}, đặt êke kẻ ${/^[a-z]/.test(foot) ? `tia ${from}${foot}` : `đoạn ${from}${foot}`} vuông góc với ${lineP1}${lineP2}${explicitFoot ? ` tại ${explicitFoot}` : ''} và ký hiệu góc vuông 90°.`,
+        gtItem: `${from}${foot} ⊥ ${lineP1}${lineP2}${explicitFoot ? ` tại ${explicitFoot}` : ''}`,
+      });
+      continue;
+    }
+
+    if (perpThroughWordMatch) {
+      const from = perpThroughWordMatch[1];
+      const lineP1 = perpThroughWordMatch[2];
+      const lineP2 = perpThroughWordMatch[3];
+      const cutP1 = perpThroughWordMatch[5];
+      const cutP2 = perpThroughWordMatch[6];
+      const rawFoot = perpThroughWordMatch[7] || perpThroughWordMatch[4] || 'H';
+      const foot = rawFoot === from ? `_perp_${steps.length + 1}` : rawFoot;
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'PERPENDICULAR',
+        geogebraCode: `VuongGoc(${foot}, ${from}, ${lineP1}, ${lineP2}${cutP1 ? `, cat=${cutP1}${cutP2}` : ''})`,
+        params: { foot, from, lineP1, lineP2, cutP1, cutP2, partLabel },
+        pedagogicalNote: `Qua ${from}, dùng êke kẻ đường vuông góc với ${lineP1}${lineP2}${cutP1 ? ` cắt ${cutP1}${cutP2} tại ${foot}` : rawFoot !== from ? ` tại ${rawFoot}` : ''} và đánh dấu ô góc vuông.`,
+        gtItem: `${from}${rawFoot === from ? '' : rawFoot} ⊥ ${lineP1}${lineP2}`,
       });
       continue;
     }
@@ -2102,15 +2709,16 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       const lineP2 = perpWordMatch[5];
       const cutP1 = perpWordMatch[8];
       const cutP2 = perpWordMatch[9];
-      const foot = perpWordMatch[10] || perpWordMatch[6] || perpWordMatch[7] || perpWordMatch[3] || 'H';
+      const rawFoot = perpWordMatch[10] || perpWordMatch[6] || perpWordMatch[7] || perpWordMatch[3] || 'H';
+      const foot = rawFoot === from ? `_perp_${steps.length + 1}` : rawFoot;
 
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'PERPENDICULAR',
         geogebraCode: `VuongGoc(${foot}, ${from}, ${lineP1}, ${lineP2}${cutP1 ? `, cat=${cutP1}${cutP2}` : ''})`,
         params: { foot, from, lineP1, lineP2, cutP1, cutP2, partLabel },
-        pedagogicalNote: `Qua ${from}, dùng êke kẻ đường vuông góc với ${lineP1}${lineP2}${cutP1 ? ` cắt ${cutP1}${cutP2} tại ${foot}` : ` tại ${foot}`} và đánh dấu ô góc vuông.`,
-        gtItem: `${from}${foot} ⊥ ${lineP1}${lineP2}`,
+        pedagogicalNote: `Qua ${from}, dùng êke kẻ đường vuông góc với ${lineP1}${lineP2}${cutP1 ? ` cắt ${cutP1}${cutP2} tại ${foot}` : rawFoot !== from ? ` tại ${rawFoot}` : ''} và đánh dấu ô góc vuông.`,
+        gtItem: `${from}${rawFoot === from ? '' : rawFoot} ⊥ ${lineP1}${lineP2}`,
       });
       continue;
     }
@@ -2130,32 +2738,39 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 10. PARALLEL THROUGH A POINT (supports cutting 1 side or 2 sides "cắt AB, AC lần lượt tại D và E" or "cắt AB tại D và cắt AC tại E")
-    const parCutTwoMatch =
-      clause.match(
-        /(?:(?:đường\s+thẳng\s+)?(?:đi\s+)?(?:qua|từ)\s+([A-Z])\s+(?:(?:kẻ|vẽ)\s+)?(?:đường(?:\s+thẳng)?\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Z]).*?cắt\s+(?:hai cạnh\s+)?([A-Z])([A-Z])\s*(?:,|và)\s*([A-Z])([A-Z])\s+(?:lần lượt\s+)?tại\s+([A-Z])\s*(?:,|và)\s*([A-Z]))/i
-      ) ||
-      clause.match(
-        /(?:(?:đường\s+thẳng\s+)?(?:đi\s+)?(?:qua|từ)\s+([A-Z])\s+(?:(?:kẻ|vẽ)\s+)?(?:đường(?:\s+thẳng)?\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Z]).*?cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Z])\s+tại\s+([A-Z])\s*(?:,|và)\s*(?:cắt\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Z])\s+tại\s+([A-Z]))/i
-      );
+    // 10. PARALLEL THROUGH A POINT
+    const parCutRespMatch = clause.match(
+      /(?:(?:[Kk]ẻ|[Vv]ẽ)\s+)?(?:(?:đường\s+thẳng\s+)?(?:đi\s+)?)?(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+(?:(?:kẻ|vẽ)\s+)?(?:đường(?:\s+thẳng)?\s+)?(?:và\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?).*?cắt\s+(?:hai cạnh\s+)?([A-Z])([A-Za-z]'?)\s*(?:,|và)\s*([A-Z])([A-Za-z]'?)\s+(?:lần lượt\s+)?tại\s+([A-Z])\s*(?:,|và)\s*([A-Z])/i
+    );
+    const parCutSepMatch = !parCutRespMatch
+      ? clause.match(
+          /(?:(?:[Kk]ẻ|[Vv]ẽ)\s+)?(?:(?:đường\s+thẳng\s+)?(?:đi\s+)?)?(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+(?:(?:kẻ|vẽ)\s+)?(?:đường(?:\s+thẳng)?\s+)?(?:và\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?).*?cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])\s*(?:,|và)\s*(?:cắt\s+)?(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])/i
+        )
+      : null;
     const parThroughMatch = clause.match(
-      /(?:(?:đường\s+thẳng\s+)?(?:đi\s+)?(?:qua|từ)\s+([A-Z])\s+(?:(?:kẻ|vẽ)\s+)?(?:đường(?:\s+thẳng)?\s+|tia\s+)?(?:[A-Z][a-z]\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng)\s+)?([A-Z])([A-Z])(?:\s*(?:cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z])\s+tại\s+([A-Z])))?)/i
+      /(?:(?:[Kk]ẻ|[Vv]ẽ)\s+)?(?:(?:đường\s+thẳng\s+)?(?:đi\s+)?)?(?:[Qq]ua|[Tt]ừ)\s+([A-Z])\s+(?:(?:kẻ|vẽ)\s+)?(?:đường(?:\s+thẳng)?\s+|tia\s+)?(?:([A-Z][a-z]'?)\s+)?(?:và\s+)?(?:song song\s+(?:với\s+)?|\/\/\s*)(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)(?:\s*(?:,|rồi|và)?\s*(?:cắt\s+(?:(?:cạnh|đoạn thẳng|đường thẳng|tia)\s+)?([A-Z])([A-Za-z]'?)\s+tại\s+([A-Z])))?/i
     );
-    const parShortMatch = clause.match(
-      /(?:kẻ|vẽ)\s+(?:đoạn(?:\s+thẳng)?\s+|tia\s+)?([A-Z])([A-Za-z])\s*\/\/\s*([A-Z])([A-Z])(?:\s*\(\s*([A-Z])\s*(?:∈|thuộc)\s*([A-Z])([A-Z])\s*\))?/i
+    const parTwoPointsOnSides = clause.match(
+      /(?:kẻ|vẽ)\s+(?:đoạn(?:\s+thẳng)?\s+)?([A-Z])([A-Z])\s*(?:\/\/|song song\s+với)\s*([A-Z])([A-Z])\s*\(\s*([A-Z])\s*(?:∈|thuộc)\s*([A-Z])([A-Z])\s*[,;]\s*([A-Z])\s*(?:∈|thuộc)\s*([A-Z])([A-Z])\s*\)/i
     );
+    const parShortMatch = !parTwoPointsOnSides
+      ? clause.match(
+          /(?:kẻ|vẽ)\s+(?:đoạn(?:\s+thẳng)?\s+|tia\s+)?([A-Z])([A-Za-z]'?)\s*(?:\/\/|song song\s+với)\s*([A-Z])([A-Za-z]'?)(?:\s*\(\s*([A-Z])\s*(?:∈|thuộc)\s*([A-Z])([A-Z])\s*\))?/i
+        )
+      : null;
 
-    if (parCutTwoMatch) {
-      const isSep = /tại\s+[A-Z]\s*(?:,|và)\s*(?:cắt\s+)?/i.test(parCutTwoMatch[0]);
-      const through = parCutTwoMatch[1];
-      const parallelP1 = parCutTwoMatch[2];
-      const parallelP2 = parCutTwoMatch[3];
-      const cutP1 = parCutTwoMatch[4];
-      const cutP2 = parCutTwoMatch[5];
-      const cut2P1 = isSep ? parCutTwoMatch[7] : parCutTwoMatch[6];
-      const cut2P2 = isSep ? parCutTwoMatch[8] : parCutTwoMatch[7];
-      const point = isSep ? parCutTwoMatch[6] : parCutTwoMatch[8];
-      const point2 = parCutTwoMatch[9];
+    if (parCutRespMatch || parCutSepMatch) {
+      const m = parCutRespMatch || parCutSepMatch!;
+      const isSep = Boolean(parCutSepMatch);
+      const through = m[1];
+      const parallelP1 = m[2];
+      const parallelP2 = m[3];
+      const cutP1 = m[4];
+      const cutP2 = m[5];
+      const cut2P1 = isSep ? m[7] : m[6];
+      const cut2P2 = isSep ? m[8] : m[7];
+      const point = isSep ? m[6] : m[8];
+      const point2 = m[9];
 
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
@@ -2170,19 +2785,48 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
 
     if (parThroughMatch) {
       const through = parThroughMatch[1];
-      const parallelP1 = parThroughMatch[2];
-      const parallelP2 = parThroughMatch[3];
-      const cutP1 = parThroughMatch[4];
-      const cutP2 = parThroughMatch[5];
-      const point = parThroughMatch[6] || 'E';
+      const namedRay = parThroughMatch[2];
+      const parallelP1 = parThroughMatch[3];
+      const parallelP2 = parThroughMatch[4];
+      const cutP1 = parThroughMatch[5];
+      const cutP2 = parThroughMatch[6];
+      const point = parThroughMatch[7] || (namedRay ? namedRay.slice(1) : 'E');
 
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'PARALLEL_THROUGH',
         geogebraCode: `SongSongQua(${point}, ${through}, ${parallelP1}, ${parallelP2}${cutP1 ? `, cat=${cutP1}${cutP2}` : ''})`,
         params: { point, through, parallelP1, parallelP2, cutP1, cutP2, partLabel },
-        pedagogicalNote: `Trượt êke dọc theo thước thẳng để qua ${through} kẻ đường song song với ${parallelP1}${parallelP2}${cutP1 ? `, cắt cạnh ${cutP1}${cutP2} tại ${point}` : ''} và ký hiệu mũi tên song song >>.`,
+        pedagogicalNote: `Trượt êke dọc theo thước thẳng để qua ${through} kẻ đường song song với ${parallelP1}${parallelP2}${cutP1 ? `, cắt ${cutP1}${cutP2} tại ${point}` : ''} và ký hiệu mũi tên song song >>.`,
         gtItem: `${through}${point} // ${parallelP1}${parallelP2}${cutP1 ? ` (${point} ∈ ${cutP1}${cutP2})` : ''}`,
+      });
+      continue;
+    }
+
+    if (parTwoPointsOnSides) {
+      const pt1 = parTwoPointsOnSides[5];
+      const side1A = parTwoPointsOnSides[6];
+      const side1B = parTwoPointsOnSides[7];
+      const pt2 = parTwoPointsOnSides[8];
+      const side2A = parTwoPointsOnSides[9];
+      const side2B = parTwoPointsOnSides[10];
+      const par1 = parTwoPointsOnSides[3];
+      const par2 = parTwoPointsOnSides[4];
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'POINT_ON_SEGMENT',
+        geogebraCode: `DiemTrenDoan(${pt1}, ${side1A}, ${side1B})`,
+        params: { point: pt1, start: side1A, end: side1B, ratio: 0.4, partLabel },
+        pedagogicalNote: `Lấy điểm ${pt1} thuộc cạnh ${side1A}${side1B}.`,
+        gtItem: `${pt1} ∈ ${side1A}${side1B}`,
+      });
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'PARALLEL_THROUGH',
+        geogebraCode: `SongSongQua(${pt2}, ${pt1}, ${par1}, ${par2}, cat=${side2A}${side2B})`,
+        params: { point: pt2, through: pt1, parallelP1: par1, parallelP2: par2, cutP1: side2A, cutP2: side2B, partLabel },
+        pedagogicalNote: `Qua ${pt1} kẻ ${pt1}${pt2} // ${par1}${par2} cắt ${side2A}${side2B} tại ${pt2}.`,
+        gtItem: `${pt1}${pt2} // ${par1}${par2} (${pt2} ∈ ${side2A}${side2B})`,
       });
       continue;
     }
@@ -2200,25 +2844,100 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         commandType: 'PARALLEL_THROUGH',
         geogebraCode: `SongSongQua(${point}, ${through}, ${parallelP1}, ${parallelP2}${cutP1 ? `, cat=${cutP1}${cutP2}` : ''})`,
         params: { point, through, parallelP1, parallelP2, cutP1, cutP2, partLabel },
-        pedagogicalNote: `Từ ${through} kẻ đoạn ${through}${point} // ${parallelP1}${parallelP2} và ký hiệu cặp mũi tên song song xanh dương.`,
+        pedagogicalNote: `Từ ${through} kẻ ${through}${point} // ${parallelP1}${parallelP2} và ký hiệu cặp mũi tên song song xanh dương.`,
         gtItem: `${through}${point} // ${parallelP1}${parallelP2}${cutP1 ? ` (${point} ∈ ${cutP1}${cutP2})` : ''}`,
       });
       continue;
     }
 
-    // 11. INTERSECTION OF TWO SEGMENTS / LINES / RAYS (supports rays like Ox, Oy, "Kéo dài BN cắt Ox tại/ở D", and OCR variations)
+    // 11. INTERSECTION OF NAMED LINE OR TWO SEGMENTS / LINES / RAYS
+    const namedLineTwoCutMatch = clause.match(
+      /^(?:đường\s+thẳng\s+)?([a-z])\s+cắt\s+(?:hai\s+cạnh\s+)?([A-Z])([A-Za-z]'?)\s*(?:,|và)\s*([A-Z])([A-Za-z]'?)\s+(?:lần lượt\s+)?tại\s+([A-Z])\s*(?:,|và)\s*([A-Z])\b/i
+    );
+    const namedLineCutMatch = !namedLineTwoCutMatch
+      ? clause.match(
+          /^(?:đường\s+thẳng\s+)?([a-z])\s+cắt\s+(?:cạnh|đoạn thẳng|đường thẳng|tia)?\s*([A-Z])([A-Za-z]'?)\s+(?:tại|ở)\s+([A-Z])\b/i
+        )
+      : null;
+    if ((namedLineTwoCutMatch || namedLineCutMatch) && namedLines[(namedLineTwoCutMatch || namedLineCutMatch)![1]]) {
+      const lname = (namedLineTwoCutMatch || namedLineCutMatch)![1];
+      const info = namedLines[lname];
+      const targetStep = steps[info.stepIndex];
+      if (targetStep && targetStep.commandType === 'PERPENDICULAR_BISECTOR') {
+        if (namedLineTwoCutMatch) {
+          targetStep.params.cutP1 = namedLineTwoCutMatch[2];
+          targetStep.params.cutP2 = namedLineTwoCutMatch[3];
+          targetStep.params.cut2P1 = namedLineTwoCutMatch[4];
+          targetStep.params.cut2P2 = namedLineTwoCutMatch[5];
+          targetStep.params.intersectPoint = namedLineTwoCutMatch[6];
+          targetStep.params.intersectPoint2 = namedLineTwoCutMatch[7];
+          targetStep.gtItem = `${lname} là trung trực của ${info.p1}${info.p2}; ${namedLineTwoCutMatch[6]} = ${lname} ∩ ${namedLineTwoCutMatch[2]}${namedLineTwoCutMatch[3]}; ${namedLineTwoCutMatch[7]} = ${lname} ∩ ${namedLineTwoCutMatch[4]}${namedLineTwoCutMatch[5]}`;
+        } else if (namedLineCutMatch) {
+          if (!targetStep.params.intersectPoint) {
+            targetStep.params.cutP1 = namedLineCutMatch[2];
+            targetStep.params.cutP2 = namedLineCutMatch[3];
+            targetStep.params.intersectPoint = namedLineCutMatch[4];
+          } else {
+            targetStep.params.cut2P1 = namedLineCutMatch[2];
+            targetStep.params.cut2P2 = namedLineCutMatch[3];
+            targetStep.params.intersectPoint2 = namedLineCutMatch[4];
+          }
+          targetStep.gtItem = `${targetStep.gtItem || lname}; ${namedLineCutMatch[4]} = ${lname} ∩ ${namedLineCutMatch[2]}${namedLineCutMatch[3]}`;
+        }
+        continue;
+      }
+    }
+
+    const interSymMatch = clause.match(
+      /^(?:gọi\s+)?([A-Z])\s*=\s*([A-Z])([A-Za-z]'?)\s*∩\s*([A-Z])([A-Za-z]'?)\b/
+    );
+    const interLineThroughMatch = !interSymMatch
+      ? clause.match(
+          /đường(?:\s+thẳng)?\s+(?:đi\s+)?qua\s+([A-Z])\s*(?:và|,)\s*([A-Z])\s+cắt\s+(?:(?:đoạn thẳng|đường thẳng|tia|cạnh)\s+)?([A-Z])([A-Za-z]'?)\s+(?:tại|ở)\s+([A-Z])\b/i
+        )
+      : null;
     const interMatchA = clause.match(
-      /\b([A-Z])\s+là\s+giao điểm\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?([A-Z])([A-Za-z])\s*(?:và|với|∩)\s*(?:(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?([A-Z])([A-Za-z])\b/
+      /\b([A-Z])\s+là\s+giao điểm\s+(?:của\s+)?(?:hai\s+|2\s+)?(?:(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?([A-Z])([A-Za-z]'?)\s*(?:và|với|∩)\s*(?:(?:đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?([A-Z])([A-Za-z]'?)/
     );
     const interMatchB = clause.match(
-      /(?:(?:hai\s+)?(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|dường\s+th[ăằắẳẵặaàáảãạ]ng|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?\b([A-Z])([A-Za-z])\b\s*(?:và\s+(?:(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?\b([A-Z])([A-Za-z])\b\s+(?:cắt nhau|giao nhau)\s+(?:tại|ở)|(?:kéo\s+dài\s+)?(?:cắt|∩)\s*(?:(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?\b([A-Z])([A-Za-z])\b\s*(?:tại|ở|=))\s*\{?([A-Z])\}?\b/
+      /(?:(?:hai\s+)?(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|dường\s+th[ăằắẳẵặaàáảãạ]ng|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?\b([A-Z])([A-Za-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s*(?:và\s+(?:(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?\b([A-Z])([A-Za-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s+(?:cắt nhau|giao nhau)\s+(?:tại|ở)|(?:kéo\s+dài\s+)?(?:cắt|∩)\s*(?:(?:đoạn(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|đường(?:\s+th[ăằắẳẵặaàáảãạ]ng)?|tia|cạnh|đường cao|trung tuyến|(?:tia\s+|đường\s+)?phân giác)\s+)?\b([A-Z])([A-Za-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s*(?:tại|ở|=))\s*\{?([A-Z])\}?\b/
     );
-    if (interMatchA || interMatchB) {
-      const point = interMatchA ? interMatchA[1] : interMatchB![7];
-      const line1P1 = interMatchA ? interMatchA[2] : interMatchB![1];
-      const line1P2 = interMatchA ? interMatchA[3] : interMatchB![2];
-      const line2P1 = interMatchA ? interMatchA[4] : interMatchB![3] || interMatchB![5];
-      const line2P2 = interMatchA ? interMatchA[5] : interMatchB![4] || interMatchB![6];
+    if (interSymMatch || interLineThroughMatch || interMatchA || interMatchB) {
+      const point = interSymMatch
+        ? interSymMatch[1]
+        : interLineThroughMatch
+        ? interLineThroughMatch[5]
+        : interMatchA
+        ? interMatchA[1]
+        : interMatchB![7];
+      const line1P1 = interSymMatch
+        ? interSymMatch[2]
+        : interLineThroughMatch
+        ? interLineThroughMatch[1]
+        : interMatchA
+        ? interMatchA[2]
+        : interMatchB![1];
+      const line1P2 = interSymMatch
+        ? interSymMatch[3]
+        : interLineThroughMatch
+        ? interLineThroughMatch[2]
+        : interMatchA
+        ? interMatchA[3]
+        : interMatchB![2];
+      const line2P1 = interSymMatch
+        ? interSymMatch[4]
+        : interLineThroughMatch
+        ? interLineThroughMatch[3]
+        : interMatchA
+        ? interMatchA[4]
+        : interMatchB![3] || interMatchB![5];
+      const line2P2 = interSymMatch
+        ? interSymMatch[5]
+        : interLineThroughMatch
+        ? interLineThroughMatch[4]
+        : interMatchA
+        ? interMatchA[5]
+        : interMatchB![4] || interMatchB![6];
 
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
@@ -2233,7 +2952,7 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
 
     // 12. CIRCLE
     const circleMatch = clause.match(
-      /(?:đường tròn|cung tròn)\s*(?:\(\s*([A-Z])\s*[;,]\s*(\d+(?:\.\d+)?|[A-Z]{2})\s*(?:cm)?\s*\)|tâm\s+([A-Z])\s+bán kính\s+(\d+(?:\.\d+)?|[A-Z]{2})\s*(?:cm)?)/i
+      /(?:đường tròn|cung tròn)\s*(?:\(\s*([A-Z])\s*[;,]\s*(\d+(?:\.\d+)?|[A-Z]{2})\s*(?:cm)?\s*\)|tâm\s+([A-Z])\s+(?:bán kính|có bán kính)\s+(\d+(?:\.\d+)?|[A-Z]{2})\s*(?:cm)?)/i
     );
     if (circleMatch) {
       const center = circleMatch[1] || circleMatch[3] || 'O';
@@ -2253,20 +2972,108 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 13. STANDALONE ANGLE BY DEGREES OR TYPE ("Cho góc xÔy = 60°" / "Cho góc nhọn xÔy" / "Cho góc xÔy nhọn" / "Cho góc xÔy" / "Cho góc xÔy khác góc bẹt")
+    // 13. ADDITIONAL RAY AT EXISTING VERTEX OR STANDALONE ANGLE
     const plainAngleClause = stripAngleHats(clause);
+
+    // 13A. Single opposite ray ("Vẽ tia Oz là tia đối của tia Ox" / "Kẻ tia Ox' là tia đối của Ox")
+    const singleOppRayMatch = plainAngleClause.match(
+      /(?:[Vv]ẽ|[Kk]ẻ|[Dd]ựng|[Ll]ấy|[Gg]ọi)\s+(?:tia\s+)?([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])\s+là\s+tia\s+đối(?:\s+của)?\s+(?:tia\s+)?([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])/
+    );
+    if (singleOppRayMatch && singleOppRayMatch[1] === singleOppRayMatch[3]) {
+      const vertex = singleOppRayMatch[1];
+      const newRay = singleOppRayMatch[2];
+      const refRay = singleOppRayMatch[4];
+      addStep({
+        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+        commandType: 'RAY_ANGLE',
+        geogebraCode: `TiaDoi(${vertex}${newRay}, ${vertex}${refRay})`,
+        params: {
+          vertex,
+          refRay,
+          newRay,
+          degrees: 180,
+          isOpposite: true,
+          exactLabel: false,
+          partLabel,
+        },
+        pedagogicalNote: `Kéo dài tia ${vertex}${refRay} ngược qua gốc ${vertex} để được tia đối ${vertex}${newRay}.`,
+        gtItem: `${vertex}${newRay} là tia đối của tia ${vertex}${refRay}`,
+      });
+      continue;
+    }
+
     const plainAngleDef = !/(?:△|tam\s+giác)/i.test(plainAngleClause)
       ? plainAngleClause.match(
-          /(?:[Gg]óc|∠)?\s*\b([a-zA-Z])([A-Z])([a-zA-Z])\b(?:\s+(?:nhọn|tù|vuông|bẹt))?(?:\s*(?:=|có\s+số\s+đo(?:\s+bằng)?|bằng)\s*)(\d+(?:\.\d+)?)\s*°/
+          /(?:[Gg]óc|∠)?\s*\b([a-zA-Z])([A-Z])([a-zA-Z]'?)(?![A-Za-zÀ-ỹ0-9'])(?:\s+(?:nhọn|tù|vuông|bẹt))?(?:\s*(?:=|có\s+số\s+đo(?:\s+bằng)?|bằng)\s*)(\d+(?:\.\d+)?)\s*°/
         )
       : null;
+
+    // 13B. Draw an additional ray at an already-known vertex with specific degrees ("Vẽ tia Oz sao cho xÔz = 60°", "Vẽ tia Oz nằm giữa Ox và Oy...", "Vẽ tia Oz cùng phía Oy sao cho xÔz = 110°")
+    const rayDrawMatch = !/(?:△|tam\s+giác)/i.test(plainAngleClause)
+      ? plainAngleClause.match(
+          /(?:[Vv]ẽ|[Kk]ẻ|[Dd]ựng])\s+(?:thêm\s+)?tia\s+([A-Z])([a-z]'?)(?![A-Za-zÀ-ỹ0-9'])/
+        )
+      : null;
+    if (rayDrawMatch && plainAngleDef) {
+      const vertex = rayDrawMatch[1];
+      const drawnRay = rayDrawMatch[2];
+      const r1 = plainAngleDef[1];
+      const angV = plainAngleDef[2];
+      const r2 = plainAngleDef[3];
+      const degrees = parseFloat(plainAngleDef[4]);
+      const raysAtV = knownRays[vertex] || [];
+      if (angV === vertex && (r1 === drawnRay || r2 === drawnRay)) {
+        const refRay = r1 === drawnRay ? r2 : r1;
+        const hasRefAlready = raysAtV.includes(refRay) || (knownAngle?.vertex === vertex && (knownAngle.ray1 === refRay || knownAngle.ray2 === refRay));
+        const betweenMatch = plainAngleClause.match(/nằm\s+(?:giữa\s+(?:hai\s+tia\s+)?[A-Z]([a-z]'?)\s+và\s+[A-Z]([a-z]'?)|trong\s+(?:góc\s+)?([a-zA-Z])([A-Z])([a-zA-Z]'?))/i);
+        const sameSideMatch = plainAngleClause.match(/cùng\s+phía(?:\s+với)?\s+(?:tia\s+)?[A-Z]([a-z]'?)/i);
+        const oppSideMatch = plainAngleClause.match(/(?:nửa\s+mặt\s+phẳng\s+đối|khác\s+phía|ngược\s+phía|hai\s+nửa\s+mặt\s+phẳng\s+đối\s+nhau).*?(?:tia\s+)?[A-Z]([a-z]'?)/i);
+
+        let betweenRay: string | undefined;
+        if (betweenMatch) {
+          if (betweenMatch[1] && betweenMatch[2]) {
+            betweenRay = betweenMatch[1] === refRay ? betweenMatch[2] : betweenMatch[1];
+          } else if (betweenMatch[3] && betweenMatch[5]) {
+            betweenRay = betweenMatch[3] === refRay ? betweenMatch[5] : betweenMatch[3];
+          }
+        }
+        const sameSideAs = sameSideMatch?.[1] && sameSideMatch[1] !== refRay ? sameSideMatch[1] : raysAtV.find((r) => r !== refRay && r !== drawnRay);
+        const oppositeSideAs = oppSideMatch?.[1] && oppSideMatch[1] !== refRay ? oppSideMatch[1] : undefined;
+
+        if (hasRefAlready || raysAtV.length > 0 || betweenRay || sameSideAs || oppositeSideAs) {
+          const angLabel = formatAngleHat(`${r1}${vertex}${r2}`);
+          const isRight = Math.abs(degrees - 90) < 1e-3;
+          addStep({
+            originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+            commandType: 'RAY_ANGLE',
+            geogebraCode: `TiaGoc(${vertex}${drawnRay}, ${vertex}${refRay}, ${degrees}°)`,
+            params: {
+              vertex,
+              refRay,
+              newRay: drawnRay,
+              degrees,
+              betweenRay,
+              sameSideAs,
+              oppositeSideAs,
+              isRight,
+              exactLabel: true,
+              partLabel,
+            },
+            pedagogicalNote: `Từ gốc ${vertex}, dùng thước đo góc đặt cạnh trùng với tia ${vertex}${refRay} và đánh dấu dựng tia ${vertex}${drawnRay} sao cho ${angLabel} = ${degrees}°.`,
+            gtItem: `${angLabel} = ${degrees}°`,
+          });
+          continue;
+        }
+      }
+    }
+
     const plainAngleKind =
       !plainAngleDef && !/(?:△|tam\s+giác|phân\s+giác|vuông\s+góc|⊥|\/\/|song\s+song)/i.test(plainAngleClause)
         ? plainAngleClause.match(
-            /(?:[Cc]ho|[Vv]ẽ|[Dd]ựng)\s+(?:(?:góc\s+(?:(nhọn|tù|vuông|bẹt)\s+)?)|(?:∠\s*))([a-zA-Z])([A-Z])([a-zA-Z])\b(?:\s+(nhọn|tù|vuông|bẹt|khác\s+góc\s+bẹt))?/
+            /(?:[Cc]ho|[Vv]ẽ|[Dd]ựng)\s+(?:(?:góc\s+(?:(nhọn|tù|vuông|bẹt)\s+)?)|(?:∠\s*))([a-zA-Z])([A-Z])([a-zA-Z]'?)(?![A-Za-zÀ-ỹ0-9'])(?:\s+(nhọn|tù|vuông|bẹt|khác\s+góc\s+bẹt))?/
           ) ||
           plainAngleClause.match(
-            /(?:[Cc]ho|[Vv]ẽ|[Dd]ựng)\s+([a-zA-Z])([A-Z])([a-zA-Z])\b\s+(nhọn|tù|vuông|bẹt|khác\s+góc\s+bẹt)/
+            /(?:[Cc]ho|[Vv]ẽ|[Dd]ựng)\s+([a-zA-Z])([A-Z])([a-zA-Z]'?)(?![A-Za-zÀ-ỹ0-9'])\s+(nhọn|tù|vuông|bẹt|khác\s+góc\s+bẹt)/
           )
         : null;
 
@@ -2331,36 +3138,63 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    // 14. SEGMENT WITH LENGTH
-    const segLenMatch = clause.match(/(?:đoạn thẳng|cạnh)?\s*([A-Z])([A-Z])\s*=\s*(\d+(?:\.\d+)?)\s*cm/i);
-    if (segLenMatch) {
-      const from = segLenMatch[1];
-      const to = segLenMatch[2];
-      const lengthCm = parseFloat(segLenMatch[3]);
+    // 14. SEGMENT WITH OR WITHOUT LENGTH ("Cho đoạn thẳng AB dài 6cm" / "AB = 5cm" / "Cho đoạn thẳng AB")
+    const segLenMatch = clause.match(
+      /(?:đoạn\s+thẳng|đoạn|cạnh)?\s*\b([A-Z])([A-Z])\b(?:\s+có\s+độ\s+dài(?:\s+bằng)?|\s+dài|\s*=)\s*(\d+(?:\.\d+)?)\s*cm/i
+    );
+    const bareSegMatch = !segLenMatch
+      ? clause.match(/^(?:cho|vẽ|kẻ|dựng)\s+đoạn\s+(?:thẳng\s+)?([A-Z])([A-Z])\b(?:\s+bất\s+k[ìỳ])?$/i)
+      : null;
+    if (segLenMatch || bareSegMatch) {
+      const from = (segLenMatch || bareSegMatch)![1];
+      const to = (segLenMatch || bareSegMatch)![2];
+      const lengthCm = segLenMatch ? parseFloat(segLenMatch[3]) : undefined;
       addStep({
         originalSentence: clause,
         commandType: 'SEGMENT',
-        geogebraCode: `DoanThang(${from}, ${to}, doDai=${lengthCm}cm)`,
+        geogebraCode: lengthCm ? `DoanThang(${from}, ${to}, doDai=${lengthCm}cm)` : `DoanThang(${from}, ${to})`,
         params: { from, to, lengthCm },
-        pedagogicalNote: `Dùng thước thẳng có chia vạch xăng-ti-mét vẽ đoạn thẳng ${from}${to} có độ dài đúng ${lengthCm} cm.`,
-        gtItem: `${from}${to} = ${lengthCm}cm`,
+        pedagogicalNote: lengthCm
+          ? `Dùng thước thẳng có chia vạch xăng-ti-mét vẽ đoạn thẳng ${from}${to} có độ dài đúng ${lengthCm} cm.`
+          : `Dùng thước thẳng vẽ đoạn thẳng ${from}${to}.`,
+        gtItem: lengthCm ? `${from}${to} = ${lengthCm}cm` : `Đoạn thẳng ${from}${to}`,
       });
       continue;
     }
 
-    // 15. CONNECT TWO POINTS
-    const connectMatchA = clause.match(/(?:nối|kẻ|vẽ)\s+(?:điểm\s+)?([A-Z])\s*(?:với|và|đến)\s*([A-Z])/i);
-    const connectMatchB = clause.match(/(?:nối|kẻ|vẽ)\s+(?:đoạn thẳng|đoạn|cạnh|tia)?\s*([A-Z])([A-Z])\b/i);
+    // 15. CONNECT TWO POINTS OR DRAW SINGLE RAY
+    const connectMatchA = clause.match(/(?:nối|kẻ|vẽ)\s+(?:hai\s+điểm\s+|điểm\s+)?([A-Z])\s*(?:với|và|đến)\s*([A-Z])\b/i);
+    const connectMatchB = clause.match(/(?:nối|kẻ|vẽ)\s+(?:đoạn\s+thẳng|đoạn|cạnh|tia|đường\s+thẳng)?\s*([A-Z])([A-Za-z]'?)(?![A-Za-zÀ-ỹ0-9'])/i);
     if (connectMatchA || connectMatchB) {
       const from = connectMatchA ? connectMatchA[1] : connectMatchB![1];
       const to = connectMatchA ? connectMatchA[2] : connectMatchB![2];
+      const isRay = /\btia\b/i.test(lower) || /^[a-z]/.test(to);
+      if (isRay) {
+        registerRay(from, to);
+        // If a subsequent clause constructs an angle at vertex `from` using ray `to`, avoid emitting a duplicate standalone step
+        const hasAngleLater = clauses.slice(clauseIdx + 1).some((nextC) => {
+          const plainNext = stripAngleHats(nextC.text);
+          return (
+            extractAngleMeasurements(nextC.text).some((m) => {
+              const s = stripHat(m.raw);
+              return s.includes(from) && s.includes(to.replace(/'/g, ''));
+            }) ||
+            new RegExp(`góc\\s*(?:nhọn|tù|vuông|bẹt)?\\s*[a-zA-Z]?${from}[a-zA-Z]'?`, 'i').test(plainNext)
+          );
+        });
+        if (hasAngleLater) {
+          continue;
+        }
+      }
       addStep({
         originalSentence: clause,
         commandType: 'CONNECT',
-        geogebraCode: `Noi(${from}, ${to})`,
-        params: { from, to },
-        pedagogicalNote: `Đặt thước thẳng đi qua hai điểm ${from} và ${to}, kẻ đoạn thẳng nối ${from}${to}.`,
-        gtItem: `Nối đoạn thẳng ${from}${to}`,
+        geogebraCode: isRay ? `Tia(${from}${to})` : `Noi(${from}, ${to})`,
+        params: { from, to, isRay },
+        pedagogicalNote: isRay
+          ? `Đặt thước thẳng đi qua gốc ${from}, vạch tia ${from}${to} kéo dài về phía ${to}.`
+          : `Đặt thước thẳng đi qua hai điểm ${from} và ${to}, kẻ đoạn thẳng nối ${from}${to}.`,
+        gtItem: isRay ? `Tia ${from}${to}` : `Nối đoạn thẳng ${from}${to}`,
       });
       continue;
     }

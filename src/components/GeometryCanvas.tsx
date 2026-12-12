@@ -11,6 +11,8 @@ import {
   Move,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -29,6 +31,8 @@ interface GeometryCanvasProps {
   onToggleExpand?: () => void;
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
+  isRightPanelOpen?: boolean;
+  onToggleRightPanel?: () => void;
 }
 
 interface ViewState {
@@ -40,7 +44,7 @@ interface ViewState {
 const MIN_SCALE = 20;
 const MAX_SCALE = 150;
 
-export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
+export const GeometryCanvas = React.memo<GeometryCanvasProps>(({
   steps,
   activeStepIndex,
   displayMode,
@@ -51,6 +55,8 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
   onToggleExpand,
   isSidebarOpen = true,
   onToggleSidebar,
+  isRightPanelOpen = true,
+  onToggleRightPanel,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1054,10 +1060,14 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-white border border-slate-200 rounded-xl overflow-hidden">
-      {/* Single-Row Responsive Canvas Toolbar — fits cleanly even on 360px screens */}
-      <div className="flex items-center justify-between gap-1.5 px-2 sm:px-3 py-1.5 border-b border-slate-200 bg-slate-50/70">
+      {/* Single-Row Responsive Canvas Toolbar — compact height on PC to maximize figure height */}
+      <div
+        className={`flex items-center justify-between gap-1.5 border-b border-slate-200 bg-slate-50/70 overflow-x-auto ${
+          compact ? 'px-2 py-1.5' : 'px-2 sm:px-2.5 py-1'
+        }`}
+      >
         {/* Left: Optional PC Sidebar Toggle + Display Mode Toggle */}
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 shrink-0">
           {!compact && onToggleSidebar && (
             <button
               type="button"
@@ -1065,20 +1075,22 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
                 soundEngine.playClick();
                 onToggleSidebar();
               }}
-              title={isSidebarOpen ? 'Thu gọn bảng bên để mở rộng khung vẽ' : 'Mở bảng đề bài & bước vẽ'}
-              aria-label={isSidebarOpen ? 'Thu gọn bảng bên' : 'Mở bảng bên'}
-              className={`hidden md:inline-flex min-h-[34px] sm:min-h-[36px] px-2 items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              title={isSidebarOpen ? 'Thu gọn bảng đề bài bên trái' : 'Mở bảng đề bài bên trái'}
+              aria-label={isSidebarOpen ? 'Thu gọn bảng trái' : 'Mở bảng trái'}
+              className={`hidden md:inline-flex min-h-[30px] px-2 items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                 !isSidebarOpen
                   ? 'bg-sky-50 border-sky-200 text-sky-700'
                   : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
               }`}
             >
               {isSidebarOpen ? (
-                <PanelLeftClose className="w-4 h-4 shrink-0" />
+                <PanelLeftClose className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <PanelLeftOpen className="w-4 h-4 shrink-0" />
+                <PanelLeftOpen className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span className="hidden lg:inline">{isSidebarOpen ? 'Mở rộng hình' : 'Hiện bảng'}</span>
+              <span className={isSidebarOpen ? 'hidden xl:inline' : 'hidden lg:inline'}>
+                {isSidebarOpen ? 'Ẩn đề' : 'Hiện đề'}
+              </span>
             </button>
           )}
 
@@ -1093,14 +1105,16 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
                 soundEngine.playClick();
                 onDisplayModeChange('cumulative');
               }}
-              className={`min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`${
+                compact ? 'min-h-[32px] px-2' : 'min-h-[26px] px-2 sm:px-2.5'
+              } text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 displayMode === 'cumulative'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span className="xl:hidden">Từng bước</span>
-              <span className="hidden xl:inline">Tích lũy từng bước</span>
+              <span className="2xl:hidden">Từng bước</span>
+              <span className="hidden 2xl:inline">Tích lũy từng bước</span>
             </button>
             <button
               type="button"
@@ -1108,19 +1122,21 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
                 soundEngine.playClick();
                 onDisplayModeChange('isolate');
               }}
-              className={`min-h-[32px] sm:min-h-[34px] px-2 sm:px-2.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              className={`${
+                compact ? 'min-h-[32px] px-2' : 'min-h-[26px] px-2 sm:px-2.5'
+              } text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 displayMode === 'isolate'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <span className="xl:hidden">1 bước</span>
-              <span className="hidden xl:inline">Chỉ làm rõ lệnh chọn</span>
+              <span className="2xl:hidden">1 bước</span>
+              <span className="hidden 2xl:inline">Chỉ làm rõ lệnh chọn</span>
             </button>
           </div>
         </div>
 
-        {/* Right: Canvas Utility Controls */}
+        {/* Right: Canvas Utility Controls + Right Sidebar Toggle */}
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
@@ -1129,14 +1145,16 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
               setShowGrid((g) => !g);
             }}
             title={showGrid ? 'Ẩn lưới tọa độ' : 'Hiện lưới tọa độ'}
-            className={`min-w-[32px] min-h-[32px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center rounded-lg border text-xs font-medium transition-colors ${
+            className={`${
+              compact ? 'min-w-[32px] min-h-[32px]' : 'min-w-[30px] min-h-[30px]'
+            } inline-flex items-center justify-center rounded-lg border text-xs font-medium transition-colors ${
               showGrid
                 ? 'bg-sky-50 border-sky-200 text-sky-700'
                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
             }`}
             aria-label="Bật tắt lưới tọa độ"
           >
-            <Grid className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <Grid className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -1146,33 +1164,33 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
               setShowLabels((l) => !l);
             }}
             title={showLabels ? 'Ẩn tên điểm' : 'Hiện tên điểm'}
-            className={`min-w-[32px] min-h-[32px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center rounded-lg border text-xs font-medium transition-colors ${
+            className={`${
+              compact ? 'min-w-[32px] min-h-[32px]' : 'min-w-[30px] min-h-[30px]'
+            } inline-flex items-center justify-center rounded-lg border text-xs font-medium transition-colors ${
               showLabels
                 ? 'bg-sky-50 border-sky-200 text-sky-700'
                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
             }`}
             aria-label="Bật tắt nhãn điểm"
           >
-            {showLabels ? (
-              <Eye className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            ) : (
-              <EyeOff className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            )}
+            {showLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
           </button>
 
-          <div className="h-5 w-px bg-slate-200 mx-0.5 hidden sm:block" />
+          <div className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:block" />
 
           <button
             type="button"
             onClick={() => adjustZoom(0.86)}
             title="Thu nhỏ"
-            className="min-w-[32px] min-h-[32px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+            className={`${
+              compact ? 'min-w-[32px] min-h-[32px]' : 'min-w-[30px] min-h-[30px]'
+            } inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors`}
             aria-label="Thu nhỏ"
           >
-            <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
 
-          <span className="hidden md:inline-block min-w-[42px] text-center text-xs font-mono tabular-nums text-slate-600">
+          <span className="hidden lg:inline-block min-w-[38px] text-center text-xs font-mono tabular-nums text-slate-600">
             {zoomPercent}%
           </span>
 
@@ -1180,10 +1198,12 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
             type="button"
             onClick={() => adjustZoom(1.16)}
             title="Phóng to"
-            className="min-w-[32px] min-h-[32px] sm:min-w-[36px] sm:min-h-[36px] inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors"
+            className={`${
+              compact ? 'min-w-[32px] min-h-[32px]' : 'min-w-[30px] min-h-[30px]'
+            } inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition-colors`}
             aria-label="Phóng to"
           >
-            <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <ZoomIn className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -1194,11 +1214,43 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
             }}
             title="Căn giữa và đặt lại vị trí các đỉnh về ban đầu"
             aria-label="Đặt lại khung hình"
-            className="min-w-[32px] min-h-[32px] sm:min-h-[36px] sm:px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+            className={`${
+              compact ? 'min-w-[32px] min-h-[32px] sm:px-2.5' : 'min-w-[30px] min-h-[30px] xl:px-2'
+            } inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0`}
           >
             <LocateFixed className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-            <span className="hidden sm:inline">Đặt lại</span>
+            <span className={compact ? 'hidden sm:inline' : 'hidden xl:inline'}>Đặt lại</span>
           </button>
+
+          {!compact && onToggleRightPanel && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                onToggleRightPanel();
+              }}
+              title={
+                isRightPanelOpen
+                  ? 'Ẩn thanh bước vẽ & chú thích bên phải'
+                  : 'Hiện thanh bước vẽ & chú thích bên phải'
+              }
+              aria-label={isRightPanelOpen ? 'Ẩn thanh chú thích bên phải' : 'Hiện thanh chú thích bên phải'}
+              className={`hidden md:inline-flex min-h-[30px] px-2 items-center gap-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                !isRightPanelOpen
+                  ? 'bg-sky-50 border-sky-200 text-sky-700'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {isRightPanelOpen ? (
+                <PanelRightClose className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className={isRightPanelOpen ? 'hidden xl:inline' : 'hidden lg:inline'}>
+                {isRightPanelOpen ? 'Ẩn chú thích' : 'Chú thích'}
+              </span>
+            </button>
+          )}
 
           {compact && onToggleExpand && (
             <button
@@ -1259,7 +1311,7 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
             </span>
           </div>
           {!compact && (
-            <div className="bg-white/92 backdrop-blur-xs px-2.5 py-1 rounded-md border border-slate-200/90 hidden lg:flex items-center gap-2.5">
+            <div className="bg-white/92 backdrop-blur-xs px-2.5 py-1 rounded-md border border-slate-200/90 hidden xl:flex items-center gap-2.5">
               <span className="text-orange-700 font-medium">Nét cam: Bước chọn</span>
               <span aria-hidden="true">·</span>
               <span className="text-pink-700 font-medium">Hồng đứt: Cần CM/Tính</span>
@@ -1285,4 +1337,4 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
       </div>
     </div>
   );
-};
+});
