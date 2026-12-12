@@ -106,7 +106,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
       const prevWinY = window.scrollY;
 
       ta.style.height = 'auto';
-      const nextHeight = Math.max(88, ta.scrollHeight + 2);
+      const nextHeight = Math.min(160, Math.max(88, ta.scrollHeight + 2));
       ta.style.height = `${nextHeight}px`;
 
       if (parentEl) {
@@ -388,8 +388,8 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
             }}
             onPaste={handlePaste}
             onKeyDown={handleKeyDown}
-            placeholder="Nhập, dán hoặc bấm Đọc đề để đọc bằng giọng nói (ví dụ: Cho tam giác ABC cân tại A, gọi M là trung điểm BC...)"
-            className={`w-full rounded-lg border bg-slate-50/50 pl-3 pr-10 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 resize-none overflow-hidden min-h-[88px] transition-colors ${
+            placeholder="Nhập, dán hoặc bấm Đọc để đọc bằng giọng nói (ví dụ: Cho tam giác ABC cân tại A, gọi M là trung điểm BC...)"
+            className={`w-full rounded-lg border bg-slate-50/50 pl-3 pr-10 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-500 focus:bg-white focus:outline-none focus:ring-2 resize-none min-h-[88px] max-h-[160px] overflow-y-auto transition-colors ${
               isListening
                 ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
                 : 'border-slate-200 focus:border-sky-500 focus:ring-sky-500/20'
@@ -413,8 +413,8 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
           )}
         </div>
 
-        {/* Voice Dictation Row (Web SpeechRecognition API) */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Primary Action Row: Compact Voice Dictation + Analyze CTA */}
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleToggleVoice}
@@ -422,10 +422,10 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
               isListening
                 ? 'Dừng ghi âm giọng nói'
                 : isSpeechSupported
-                ? 'Đọc đề bài Hình học bằng giọng nói tiếng Việt'
+                ? 'Đọc đề bài Hình học bằng giọng nói tiếng Việt — hỗ trợ đọc △, góc, độ, cm'
                 : 'Trình duyệt hiện tại chưa hỗ trợ nhận diện giọng nói'
             }
-            className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap ${
+            className={`shrink-0 min-h-[42px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap touch-manipulation ${
               isListening
                 ? 'bg-red-50 border-red-300 text-red-700 hover:bg-red-100'
                 : isSpeechSupported
@@ -437,20 +437,47 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
               <>
                 <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse shrink-0" />
                 <Square className="w-3.5 h-3.5 fill-current shrink-0" />
-                Dừng đọc
+                Dừng
               </>
             ) : (
               <>
                 <Mic className="w-3.5 h-3.5 shrink-0" />
-                Đọc đề bằng giọng nói
+                Đọc
               </>
             )}
           </button>
 
-          <span className="text-[11px] text-slate-500">
-            {isListening ? 'Nói “chấm” để ngắt câu' : 'Hỗ trợ đọc △, góc, độ, cm'}
-          </span>
+          <button
+            type="button"
+            disabled={isAnalyzing || !problemText.trim()}
+            onClick={() => {
+              if (isListening) stopListening();
+              soundEngine.playStep();
+              onAnalyze();
+            }}
+            className="flex-1 min-h-[42px] px-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:text-slate-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shadow-xs touch-manipulation"
+          >
+            {isAnalyzing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                {parserMode === 'gemini'
+                  ? 'Đang đọc đề với AI...'
+                  : parserMode === 'hybrid'
+                  ? 'Đang phân tích thông minh...'
+                  : 'Đang phân tích đề...'}
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                Phân tích & Vẽ hình
+              </>
+            )}
+          </button>
         </div>
+
+        {isListening && (
+          <p className="text-[11px] text-slate-500">Nói “chấm” để ngắt câu</p>
+        )}
 
         {/* Live Interim Speech Transcript Preview */}
         {isListening && (
@@ -639,35 +666,6 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
             </div>
           </div>
         )}
-
-        <div className={embedded ? 'sticky bottom-0 z-10 bg-white/95 backdrop-blur-xs pt-1 pb-0.5 -mx-1 px-1' : ''}>
-          <button
-            type="button"
-            disabled={isAnalyzing || !problemText.trim()}
-            onClick={() => {
-              if (isListening) stopListening();
-              soundEngine.playStep();
-              onAnalyze();
-            }}
-            className="w-full min-h-[46px] px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:text-slate-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shadow-xs"
-          >
-            {isAnalyzing ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                {parserMode === 'gemini'
-                  ? 'Đang đọc đề với AI...'
-                  : parserMode === 'hybrid'
-                  ? 'Đang phân tích thông minh...'
-                  : 'Đang phân tích đề...'}
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4 fill-current shrink-0" />
-                Phân tích & Vẽ hình
-              </>
-            )}
-          </button>
-        </div>
 
         {!problemText.trim() && (
           <p className="text-xs text-slate-600 text-center">

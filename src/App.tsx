@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Monitor, Pencil, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { HelpCircle, Monitor, Pencil, Smartphone, Volume2, VolumeX } from 'lucide-react';
 import { DisplayMode, GeometryStep, ParserMode, QuizQuestion, RightTab, ViewportMode } from './types/geometry';
 import { SAMPLE_PROBLEMS } from './engine/sampleProblems';
 import { parseGeometryRuleBased } from './engine/ruleParser';
@@ -9,6 +9,7 @@ import { ProblemInputPanel } from './components/ProblemInputPanel';
 import { StepListPanel } from './components/StepListPanel';
 import { PlaybackControls } from './components/PlaybackControls';
 import { RightSummaryPanel } from './components/RightSummaryPanel';
+import { UserGuideModal } from './components/UserGuideModal';
 import { soundEngine } from './utils/sound';
 
 type WorkspaceTab = 'input' | 'steps' | 'gtkl' | 'quiz';
@@ -56,6 +57,7 @@ export default function App() {
   const [visualHeight, setVisualHeight] = useState<number | null>(null);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
 
   // Auto-detect narrow screens into mobile layout initially
   useEffect(() => {
@@ -109,6 +111,7 @@ export default function App() {
   // Desktop keyboard shortcuts: Left/Right arrows for stepping, Space for auto-play
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isGuideOpen) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || target?.isContentEditable) {
@@ -141,7 +144,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [steps.length, handleToggleAuto]);
+  }, [steps.length, handleToggleAuto, isGuideOpen]);
 
   const handleAnalyze = useCallback(
     async (textOverride?: string, modeOverride?: ParserMode) => {
@@ -332,6 +335,22 @@ export default function App() {
           >
             {isMobileView ? <Monitor className="w-3.5 h-3.5 text-sky-600" /> : <Smartphone className="w-3.5 h-3.5 text-sky-600" />}
             {isMobileView ? 'PC' : 'Di động'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setIsGuideOpen(true);
+            }}
+            title="Xem hướng dẫn sử dụng"
+            aria-label="Hướng dẫn sử dụng"
+            className={`rounded-lg border border-slate-200 bg-white hover:bg-slate-50 font-medium text-slate-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+              isMobileView ? 'min-h-[34px] px-2 text-xs' : 'h-7 px-2 sm:px-2.5 text-[11px]'
+            }`}
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span>Hướng dẫn</span>
           </button>
 
           <button
@@ -622,6 +641,8 @@ export default function App() {
           </div>
         </main>
       )}
+
+      <UserGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
     </div>
   );
 }
