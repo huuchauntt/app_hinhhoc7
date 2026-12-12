@@ -596,32 +596,39 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
       continue;
     }
 
-    // Exit proof block only if a part explicitly introduces a new geometric construction imperative
+    // Exit proof block if a part explicitly introduces a new geometric construction imperative or action
+    // (such as "cắt ... tại", "cắt nhau tại", "kẻ ", "vẽ ", "dựng ", "lấy điểm ", "gọi ... là ", "trên tia ", "qua ... kẻ").
     // Note: "Từ đó..." / "Từ △... suy ra..." is proof reasoning, NOT a "Từ <Điểm> kẻ..." construction.
     const startsWithConstruction =
       /^(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|trên|qua|biết|giả\s+sử|từ(?!\s+đó\b)(?=\s+(?:điểm\s+)?[A-Z]\b))(?![A-Za-zÀ-ỹ])/i.test(
         body
       );
-    const hasInnerConstructionVerb =
-      /\b(?:kẻ|vẽ|hạ|dựng|lấy|gọi|kéo\s+dài|nối|cho|biết|giả\s+sử|trên\s+(?:cạnh|đoạn|tia)|qua\s+(?:điểm\s+)?[A-Z]|từ\s+(?:điểm\s+)?[A-Z]\b)\b/i.test(
-        body
-      ) && !CONCLUSION_START_RE.test(body);
+    const endedWithQMark = /\?$/.test(body);
+    const isExplicitConclusionOrQuestion =
+      CONCLUSION_START_RE.test(body) || endedWithQMark || CONCLUSION_QUESTION_RE.test(body);
 
-    if (inConclusionSection && startsWithConstruction) {
+    const hasConstructionAction =
+      startsWithConstruction ||
+      (!isExplicitConclusionOrQuestion &&
+        /(?:\bcắt(?:\s+nhau)?\b[^.;?!]{0,45}?\b(?:tại|ở)\s+(?:điểm\s+|giao\s+điểm\s+)?[A-Z]\b|\bgiao\s+nhau\s+(?:tại|ở)\s+(?:điểm\s+)?[A-Z]\b|(?<![A-Za-zÀ-ỹ])(?<!hình\s)(?:kẻ|vẽ|hạ|dựng)\s+|(?<![A-Za-zÀ-ỹ])lấy\s+(?:điểm\s+)?[A-Z]\b|(?<![A-Za-zÀ-ỹ])gọi\s+[A-Z][^.;?!]{0,40}?\blà\b|(?<![A-Za-zÀ-ỹ])trên\s+(?:tia|cạnh|đoạn(?:\s+thẳng)?|đường(?:\s+thẳng)?)\b|(?<![A-Za-zÀ-ỹ])(?:qua|từ)\s+(?:điểm\s+)?[A-Z]\b[^.;?!]{0,45}?(?:kẻ|vẽ|hạ|dựng)\b|(?<![A-Za-zÀ-ỹ])nối\s+[A-Z]\b)/i.test(
+          body
+        ));
+
+    if (inConclusionSection && (startsWithConstruction || (Boolean(partMatch) && hasConstructionAction))) {
       inConclusionSection = false;
+      prevPartWasConclusion = false;
     }
 
-    if (hasProofHeaderColon(body) && !startsWithConstruction) {
+    if (hasProofHeaderColon(body) && !startsWithConstruction && !hasConstructionAction) {
       inConclusionSection = true;
     }
 
-    // If inside a standalone proof block, or if a sub-item follows a proof sub-item without construction verbs,
+    // If inside a standalone proof block, or if a sub-item follows a proof sub-item without construction actions,
     // or if the body itself is a conclusion / question -> emit as CONCLUSION
-    const endedWithQMark = /\?$/.test(body);
     const hasLeadingConstructionBeforeComma = startsWithConstruction && /,/.test(body);
-    const continuedPartConclusion = Boolean(partMatch && prevPartWasConclusion && !startsWithConstruction && !hasInnerConstructionVerb);
+    const continuedPartConclusion = Boolean(partMatch && prevPartWasConclusion && !hasConstructionAction);
     if (
-      (inConclusionSection && !startsWithConstruction) ||
+      (inConclusionSection && !hasConstructionAction) ||
       continuedPartConclusion ||
       CONCLUSION_START_RE.test(body) ||
       (endedWithQMark && !startsWithConstruction) ||
