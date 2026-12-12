@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import {
   AlertTriangle,
   Compass,
+  Download,
   Eye,
   EyeOff,
   Grid,
@@ -1059,6 +1060,49 @@ export const GeometryCanvas = React.memo<GeometryCanvasProps>(({
     scheduleDraw();
   };
 
+  const handleDownloadImage = () => {
+    const srcCanvas = canvasRef.current;
+    if (!srcCanvas || srcCanvas.width === 0 || srcCanvas.height === 0) return;
+
+    soundEngine.playClick();
+
+    const offscreenCanvas = document.createElement('canvas');
+    offscreenCanvas.width = srcCanvas.width;
+    offscreenCanvas.height = srcCanvas.height;
+    const ctx = offscreenCanvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, offscreenCanvas.width, offscreenCanvas.height);
+    ctx.drawImage(srcCanvas, 0, 0);
+
+    const fileName = `hinh-hoc-7a9-buoc-${activeStepIndex}.png`;
+    const triggerDownload = (href: string, onDone?: () => void) => {
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      if (onDone) {
+        window.setTimeout(onDone, 1000);
+      }
+    };
+
+    if (typeof offscreenCanvas.toBlob === 'function') {
+      offscreenCanvas.toBlob((blob) => {
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          triggerDownload(url, () => URL.revokeObjectURL(url));
+        } else {
+          triggerDownload(offscreenCanvas.toDataURL('image/png'));
+        }
+      }, 'image/png');
+    } else {
+      triggerDownload(offscreenCanvas.toDataURL('image/png'));
+    }
+  };
+
   const validationWarning = steps.find(
     (s) => typeof s.params?.validationWarning === 'string'
   )?.params?.validationWarning as string | undefined;
@@ -1225,6 +1269,20 @@ export const GeometryCanvas = React.memo<GeometryCanvasProps>(({
           >
             <LocateFixed className="w-3.5 h-3.5 text-sky-600 shrink-0" />
             <span className={compact ? 'hidden sm:inline' : 'hidden xl:inline'}>Đặt lại</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={steps.length === 0}
+            onClick={handleDownloadImage}
+            title="Tải ảnh hình vẽ về máy (PNG)"
+            aria-label="Tải ảnh hình vẽ về máy"
+            className={`${
+              compact ? 'min-w-[32px] min-h-[32px] sm:px-2.5' : 'min-w-[30px] min-h-[30px] xl:px-2'
+            } inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-45 disabled:pointer-events-none transition-colors whitespace-nowrap shrink-0`}
+          >
+            <Download className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+            <span className={compact ? 'hidden sm:inline' : 'hidden xl:inline'}>Tải ảnh</span>
           </button>
 
           {!compact && onToggleRightPanel && (
