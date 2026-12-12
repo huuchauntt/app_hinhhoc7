@@ -1749,6 +1749,19 @@ export function evaluateGeometryScene(
         const end = (p.end as string) || 'C';
         const ratio = typeof p.ratio === 'number' ? Math.max(0.15, Math.min(0.85, p.ratio)) : 0.3;
 
+        const hasRayOrLine = segments.some(
+          (s) =>
+            (s.isRay && s.from === start && s.to === end) ||
+            (s.isLine && ((s.from === start && s.to === end) || (s.from === end && s.to === start)))
+        );
+        if (!hasSegment(start, end) && !hasRayOrLine) {
+          addSeg(start, end, idx, { colorHint: 'base' });
+        }
+
+        if (points[pt] && !points[pt].isFree) {
+          break;
+        }
+
         const pStart = getPt(start, { x: -2.5, y: -1.5 }, idx);
         const pEnd = getPt(end, { x: 2.5, y: -1.5 }, idx);
         const segVec = sub(pEnd, pStart);
@@ -1763,12 +1776,6 @@ export function evaluateGeometryScene(
           pos = add(pStart, scale(segVec, ratio));
         }
 
-        const hasRayOrLine = segments.some(
-          (s) => (s.isRay && s.from === start && s.to === end) || (s.isLine && ((s.from === start && s.to === end) || (s.from === end && s.to === start)))
-        );
-        if (!hasSegment(start, end) && !hasRayOrLine) {
-          addSeg(start, end, idx, { colorHint: 'base' });
-        }
         setDependentPoint(pt, pos, idx, true, { type: 'free' });
         break;
       }

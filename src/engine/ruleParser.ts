@@ -190,6 +190,7 @@ const PART_MARKER_RE = /^(?:(?:câu|ý)\s+)?(?:([a-e])\s*[).:/]|([1-9]\d?)\s*(?:
 interface ParsedClause {
   text: string;
   partLabel?: string;
+  isConclusion?: boolean;
 }
 
 /**
@@ -250,10 +251,16 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
     })
     // Preserve question marks before sentence splitting so question clauses like "DE song song với BC?" stay recognizable
     .replace(/\?/g, '__QMARK__\n')
-    // Put inline sub-question markers a) b) c) d) or 1) 2) 3) 4) or a/ b/ onto new lines
-    .replace(/(^|\s)((?:(?:câu|ý)\s+)?(?:[a-e][)/]|[1-9]\d?\)))\s+/gi, '\n$2 ')
+    // Put inline sub-question markers a) b) c) d) or 1) 2) 3) 4) or a/ b/ onto new lines (even right after ":", ",", ";")
+    .replace(
+      /(^|[\s:,;])((?:(?:câu|ý)\s+)?(?:[a-e]\)|[1-9]\d?\)))\s*(?=[A-ZÀ-Ỹ△∠a-z0-9])/gi,
+      (_m, pre: string, mark: string) => `${pre === ':' || pre === ',' || pre === ';' ? pre : ''}\n${mark} `
+    )
+    .replace(/(^|[\s:,;])((?:(?:câu|ý)\s+)?[a-e]\/)\s+/gi, (_m, pre: string, mark: string) =>
+      `${pre === ':' || pre === ',' || pre === ';' ? pre : ''}\n${mark} `
+    )
     // Protect sub-question dots like "a. Chứng minh..." or "1. Chứng minh..." (at line start or after punctuation)
-    .replace(/(^|\n|[.;!]\s+)((?:(?:câu|ý)\s+)?(?:[a-e]|[1-9]\d?))\.\s+(?=[A-ZÀ-Ỹ△])/gi, (_m, pre: string, mark: string) =>
+    .replace(/(^|\n|[.;!:]\s*)((?:(?:câu|ý)\s+)?(?:[a-e]|[1-9]\d?))\.\s+(?=[A-ZÀ-Ỹ△∠])/gi, (_m, pre: string, mark: string) =>
       `${pre.includes('\n') || pre === '' ? pre : `${pre}\n`}${mark}__PARTDOT__ `
     );
 
@@ -561,6 +568,17 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
 
   let activePartLabel: string | undefined;
   let inConclusionSection = false;
+  let prevPartWasConclusion = false;
+
+  const isStandaloneProofHeader = (text: string): boolean =>
+    /^(?:(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|c\s*\.?\s*m\s*\.?\s*r|c\s*\/?\s*m\s*r|c\s*\.?\s*m|c\s*\/\s*m|cmr|cm|kết\s+luận|kl))\s*:?$/i.test(
+      text.trim()
+    );
+
+  const hasProofHeaderColon = (text: string): boolean =>
+    /(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|c\s*\.?\s*m\s*\.?\s*r|c\s*\/?\s*m\s*r|c\s*\.?\s*m|c\s*\/\s*m|cmr|cm|kết\s+luận|kl)\s*:/i.test(
+      text
+    );
 
   for (const rawSentence of rawSentences) {
     // Detect sub-question marker a), b), c), d) or 1), 2), 3), 4) WITHOUT assuming it's a conclusion!
@@ -571,29 +589,40 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
       body = partMatch[3].trim();
     }
 
-    // Track standalone proof section header like "Chứng minh:" / "CMR:" / "C mr:" / "KL:"
-    if (
-      /^(?:(?:hãy\s+)?(?:chứng\s+minh(?:\s+rằng)?|chứng\s+tỏ(?:\s+rằng)?|c\s*\.?\s*m\s*\.?\s*r|c\s*\/?\s*m\s*r|c\s*\.?\s*m|c\s*\/\s*m|cmr|cm|kết\s+luận|kl))\s*:?$/i.test(
-        body
-      )
-    ) {
+    // Track standalone proof section header like "Chứng minh:" / "Chứng minh rằng:" / "CMR:" / "C mr:" / "CM:" / "KL:"
+    if (isStandaloneProofHeader(body)) {
       inConclusionSection = true;
+      prevPartWasConclusion = true;
       continue;
     }
 
-    // Exit proof block if a part explicitly introduces a new construction imperative
-    const startsWithConstruction = /^(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|trên|qua|từ)(?![A-Za-zÀ-ỹ])/i.test(
-      body
-    );
+    // Exit proof block only if a part explicitly introduces a new geometric construction imperative
+    // Note: "Từ đó..." / "Từ △... suy ra..." is proof reasoning, NOT a "Từ <Điểm> kẻ..." construction.
+    const startsWithConstruction =
+      /^(?:cho|gọi|kẻ|vẽ|hạ|dựng|lấy|kéo\s+dài|nối|trên|qua|biết|giả\s+sử|từ(?!\s+đó\b)(?=\s+(?:điểm\s+)?[A-Z]\b))(?![A-Za-zÀ-ỹ])/i.test(
+        body
+      );
+    const hasInnerConstructionVerb =
+      /\b(?:kẻ|vẽ|hạ|dựng|lấy|gọi|kéo\s+dài|nối|cho|biết|giả\s+sử|trên\s+(?:cạnh|đoạn|tia)|qua\s+(?:điểm\s+)?[A-Z]|từ\s+(?:điểm\s+)?[A-Z]\b)\b/i.test(
+        body
+      ) && !CONCLUSION_START_RE.test(body);
+
     if (inConclusionSection && startsWithConstruction) {
       inConclusionSection = false;
     }
 
-    // If inside a standalone proof block, or if the body itself is a conclusion / question
+    if (hasProofHeaderColon(body) && !startsWithConstruction) {
+      inConclusionSection = true;
+    }
+
+    // If inside a standalone proof block, or if a sub-item follows a proof sub-item without construction verbs,
+    // or if the body itself is a conclusion / question -> emit as CONCLUSION
     const endedWithQMark = /\?$/.test(body);
     const hasLeadingConstructionBeforeComma = startsWithConstruction && /,/.test(body);
+    const continuedPartConclusion = Boolean(partMatch && prevPartWasConclusion && !startsWithConstruction && !hasInnerConstructionVerb);
     if (
       (inConclusionSection && !startsWithConstruction) ||
+      continuedPartConclusion ||
       CONCLUSION_START_RE.test(body) ||
       (endedWithQMark && !startsWithConstruction) ||
       (CONCLUSION_QUESTION_RE.test(body) && !hasLeadingConstructionBeforeComma)
@@ -605,8 +634,14 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
             ? `Chứng minh ${cleanBody}?`
             : cleanBody,
         partLabel: activePartLabel,
+        isConclusion: true,
       });
+      prevPartWasConclusion = true;
       continue;
+    }
+
+    if (partMatch) {
+      prevPartWasConclusion = false;
     }
 
     // Split off trailing inline conclusion (verb or question-form) if present
@@ -841,17 +876,29 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
 
       // Split "Vẽ ra phía ngoài △ABC các tam giác đều ABD và ACE" / "Dựng ở phía ngoài △ABC hai tam giác vuông cân: △ABE và △ACD"
       const multiExtTri = sentence.match(
-        /(?:(?:vẽ|dựng|kẻ)\s+)?(?:(?:về|ra|ở)\s+)?(?:phía|bên)\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z]{3})\s*(?:,?\s*(?:vẽ|dựng|kẻ|ta\s+(?:vẽ|dựng|kẻ)))?\s+(?:hai\s+|các\s+|2\s+)?(?:△|tam giác)\s+(đều|vuông cân)(?:\s*(?:\(\s*(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])\s*\)|(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])))?(?:\s*(?:là|:))?\s*(?:(?:△|tam giác)\s*)?([A-Z]{3})(?:\s*(?:\(\s*(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])\s*\)|(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])))?\s*(?:,|và)\s*(?:(?:△|tam giác)\s+(?:đều|vuông cân)\s+)?(?:(?:△|tam giác)\s*)?([A-Z]{3})(?:\s*(?:\(\s*(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])\s*\)|(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])))?/i
+        /(?:(?:vẽ|dựng|kẻ)\s+)?(?:(?:về|ra|ở)\s+)?(?:phía|bên)\s+(ngoài|trong)\s+(?:△|tam giác)\s*([A-Z]{3})\s*(?:,?\s*(?:vẽ|dựng|kẻ|ta\s+(?:vẽ|dựng|kẻ)))?\s+(?:hai\s+|các\s+|2\s+)?(?:△|tam giác)\s+(đều|vuông cân)(?:\s*(?:\(\s*(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])\s*\)|(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])(?:\s*(?:,|và)\s*([A-Z]))?))?(?:\s*(?:là|:))?\s*(?:(?:△|tam giác)\s*)?([A-Z]{3})(?:\s*(?:\(\s*(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])\s*\)|(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])))?\s*(?:,|và)\s*(?:(?:△|tam giác)\s+(?:đều|vuông cân)\s+)?(?:(?:△|tam giác)\s*)?([A-Z]{3})(?:\s*(?:\(\s*(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])\s*\)|(?:vuông(?:\s+cân)?\s+)?(?:tại|ở|đỉnh)\s+([A-Z])))?/i
       );
       if (multiExtTri) {
         const sideDir = multiExtTri[1];
         const baseTri = multiExtTri[2];
         const triKind = multiExtTri[3];
-        const sharedRight = multiExtTri[4] || multiExtTri[5];
-        const tri1 = multiExtTri[6];
-        const right1 = multiExtTri[7] || multiExtTri[8] || sharedRight;
-        const tri2 = multiExtTri[9];
-        const right2 = multiExtTri[10] || multiExtTri[11] || sharedRight;
+        const sharedRight1 = multiExtTri[4] || multiExtTri[5];
+        const sharedRight2 = multiExtTri[6];
+        const tri1 = multiExtTri[7];
+        const tri2 = multiExtTri[10];
+        const commonApex = baseTri.split('').find((v) => tri1.includes(v) && tri2.includes(v));
+        const isRightIso = /vuông\s+cân/i.test(triKind);
+        const right1 =
+          multiExtTri[8] ||
+          multiExtTri[9] ||
+          sharedRight1 ||
+          (isRightIso ? commonApex : undefined);
+        const right2 =
+          multiExtTri[11] ||
+          multiExtTri[12] ||
+          sharedRight2 ||
+          (sharedRight2 ? undefined : sharedRight1) ||
+          (isRightIso ? commonApex : undefined);
         clauses.push({
           text: `Vẽ ra phía ${sideDir} △${baseTri} tam giác ${triKind}${right1 ? ` tại ${right1}` : ''} ${tri1}`,
           partLabel: activePartLabel,
@@ -898,7 +945,16 @@ function splitIntoClauses(normalizedText: string): ParsedClause[] {
     }
 
     if (trailingConcl) {
-      clauses.push({ text: trailingConcl, partLabel: activePartLabel });
+      if (isStandaloneProofHeader(trailingConcl)) {
+        inConclusionSection = true;
+        prevPartWasConclusion = true;
+      } else {
+        if (hasProofHeaderColon(trailingConcl)) {
+          inConclusionSection = true;
+        }
+        clauses.push({ text: trailingConcl, partLabel: activePartLabel, isConclusion: true });
+        prevPartWasConclusion = true;
+      }
     }
   }
 
@@ -1286,6 +1342,15 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
   const constructedMedians: [string, string][] = [];
   const constructedLines: [string, string][] = [];
 
+  const exactConstructedPoints = new Set<string>();
+  const constructedPoints = new Set<string>();
+
+  const registerConstructedPoint = (pt: unknown, isExact: boolean) => {
+    if (typeof pt !== 'string' || !/^[A-Z]$/.test(pt)) return;
+    constructedPoints.add(pt);
+    if (isExact) exactConstructedPoints.add(pt);
+  };
+
   const addStep = (step: Omit<GeometryStep, 'id' | 'index'>) => {
     const idx = steps.length + 1;
     steps.push({
@@ -1294,6 +1359,35 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       index: idx,
     });
     const p = step.params || {};
+    if (step.commandType !== 'CONCLUSION') {
+      const isExact = step.commandType !== 'POINT_ON_SEGMENT' && step.commandType !== 'INTERIOR_POINT';
+      if (Array.isArray(p.vertices)) {
+        p.vertices.forEach((v: unknown) => registerConstructedPoint(v, isExact));
+      }
+      for (const key of [
+        'point',
+        'point2',
+        'from',
+        'to',
+        'foot',
+        'foot2',
+        'vertex',
+        'origin',
+        'ref',
+        'p1',
+        'p2',
+        'intersectPoint',
+        'intersectPoint2',
+        'baseP1',
+        'baseP2',
+        'newPoint',
+        'through',
+        'start',
+        'end',
+      ]) {
+        registerConstructedPoint(p[key], isExact);
+      }
+    }
     if (step.commandType === 'ANGLE_DEF' && p.vertex) {
       if (p.ray1) registerRay(p.vertex, p.ray1);
       if (p.ray2) registerRay(p.vertex, p.ray2);
@@ -1342,6 +1436,7 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
   };
 
   const pointOnSegMap: Record<string, [string, string]> = {};
+
   const addStepWithTrack = (step: Omit<GeometryStep, 'id' | 'index'>) => {
     addStep(step);
     if (
@@ -1360,8 +1455,8 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
     const partLabel = parsedClause.partLabel;
     const lower = clause.toLowerCase();
 
-    // 1. CONCLUSION (Only genuine conclusion verbs or question-form conclusions — NEVER blindly dump hypotheses in a)/b)/c) into KL!)
-    if (isConclusionClause(clause)) {
+    // 1. CONCLUSION (Only genuine conclusion verbs, question-form conclusions, or sub-items inside a proof block)
+    if (parsedClause.isConclusion || isConclusionClause(clause)) {
       // Merge standalone "Vì sao" / "Tại sao" / "Giải thích" into the immediately preceding CONCLUSION of the same part
       if (/^(?:vì\s+sao|tại\s+sao|giải\s+thích(?:\s+vì\s+sao)?)$/i.test(clause.trim())) {
         const prevStep = steps[steps.length - 1];
@@ -1992,7 +2087,8 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       const baseP1 = shared[0] || refTri[0];
       const baseP2 = shared[1] || refTri[1];
       const refOpposite = refTri.find((v) => v !== baseP1 && v !== baseP2) || refTri[2];
-      const rightAt = kind === 'right_isosceles' ? explicitRightAt || newPoint : undefined;
+      const defaultRightAt = shared.includes(refTri[0]) ? refTri[0] : baseP1;
+      const rightAt = kind === 'right_isosceles' ? explicitRightAt || defaultRightAt : undefined;
 
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
@@ -2592,6 +2688,21 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       const point = betweenMatch[1];
       const start = betweenMatch[2];
       const end = betweenMatch[3];
+      if (exactConstructedPoints.has(point)) {
+        const ownerStep = [...steps]
+          .reverse()
+          .find(
+            (s) =>
+              s.params?.point === point ||
+              s.params?.foot === point ||
+              s.params?.foot2 === point ||
+              s.params?.intersectPoint === point
+          );
+        if (ownerStep && ownerStep.gtItem && !ownerStep.gtItem.includes(`${point} ∈ ${start}${end}`)) {
+          ownerStep.gtItem = `${ownerStep.gtItem} (${point} ∈ ${start}${end})`;
+        }
+        continue;
+      }
       addStepWithTrack({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
         commandType: 'POINT_ON_SEGMENT',
@@ -2633,6 +2744,24 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         start = arbPointOnSeg[1] || arbPointOnSeg[5];
         end = arbPointOnSeg[2] || arbPointOnSeg[6];
         point = arbPointOnSeg[3] || arbPointOnSeg[4];
+      }
+      const isPassiveMembership =
+        arbPointOnSeg.length <= 4 ||
+        /^(?:điểm\s+)?[A-Z](?:\s*\([^)]*\))?\s+(?:thuộc|nằm\s+trên|∈)/i.test(clause.trim());
+      if (exactConstructedPoints.has(point) || (isPassiveMembership && constructedPoints.has(point))) {
+        const ownerStep = [...steps]
+          .reverse()
+          .find(
+            (s) =>
+              s.params?.point === point ||
+              s.params?.foot === point ||
+              s.params?.foot2 === point ||
+              s.params?.intersectPoint === point
+          );
+        if (ownerStep && ownerStep.gtItem && !ownerStep.gtItem.includes(`${point} ∈ ${start}${end}`)) {
+          ownerStep.gtItem = `${ownerStep.gtItem} (${point} ∈ ${start}${end})`;
+        }
+        continue;
       }
       const segKey = [start, end].sort().join('-');
       const count = onSegmentCounts[segKey] || 0;
