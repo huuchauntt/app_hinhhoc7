@@ -587,6 +587,69 @@ export function evaluateGeometryScene(
         break;
       }
 
+      case 'ADJACENT_SUPPLEMENTARY_ANGLES': {
+        const ray1 = (p.ray1 as string) || 'x';
+        const vertex = (p.vertex as string) || 'O';
+        const sharedRay = (p.sharedRay as string) || 'y';
+        const ray2 = (p.ray2 as string) || 'z';
+        const deg1 = Math.max(10, Math.min(170, Number(p.deg1) || 120));
+        const deg2 = 180 - deg1;
+        const exactLabel = Boolean(p.exactLabel);
+        const explicitRay = (p.explicitRay as 'first' | 'second' | undefined) || 'first';
+
+        const pO = ensureFreePoint(vertex, { x: 0, y: -1.4 }, idx);
+        const pRay1 = ensureFreePoint(ray1, { x: pO.x - 4.4, y: pO.y }, idx);
+        const dir1 = normalize(sub(pRay1, pO));
+        const dir2 = scale(dir1, -1);
+        const pRay2 = add(pO, scale(dir2, 4.4));
+
+        // Put sharedRay in the upper half-plane (+y) relative to line ray1-O-ray2
+        const rotSign = dir1.x <= 0 ? -1 : 1;
+        const sharedDir = rotate(dir1, rotSign * degToRad(deg1));
+        const pShared = add(pO, scale(sharedDir, 4.4));
+
+        setDependentPoint(ray2, pRay2, idx, false);
+        setDependentPoint(sharedRay, pShared, idx, false);
+
+        addSeg(vertex, ray1, idx, { isRay: true, colorHint: 'base' });
+        addSeg(vertex, ray2, idx, { isRay: true, colorHint: 'base' });
+        addSeg(vertex, sharedRay, idx, { isRay: true, colorHint: 'base' });
+
+        if (Math.abs(deg1 - 90) < 1e-3 && exactLabel) {
+          rightAngles.push({
+            id: `ra-${idx}-${vertex}-${sharedRay}`,
+            vertex,
+            p1: ray1,
+            p2: sharedRay,
+            stepIndex: idx,
+          });
+        } else if (exactLabel) {
+          eqAngGroup = (eqAngGroup % 3) + 1;
+          if (explicitRay === 'second') {
+            equalAngles.push({
+              id: `ang-${idx}-${vertex}-2`,
+              vertex,
+              p1: sharedRay,
+              p2: ray2,
+              group: eqAngGroup,
+              label: `${deg2}°`,
+              stepIndex: idx,
+            });
+          } else {
+            equalAngles.push({
+              id: `ang-${idx}-${vertex}-1`,
+              vertex,
+              p1: ray1,
+              p2: sharedRay,
+              group: eqAngGroup,
+              label: `${deg1}°`,
+              stepIndex: idx,
+            });
+          }
+        }
+        break;
+      }
+
       case 'RAY_ANGLE': {
         const vertex = (p.vertex as string) || 'O';
         const refRay = (p.refRay as string) || 'x';
@@ -1529,6 +1592,8 @@ export function evaluateGeometryScene(
         const cutP2 = p.cutP2 as string | undefined;
         const cut2P1 = p.cut2P1 as string | undefined;
         const cut2P2 = p.cut2P2 as string | undefined;
+        const lineName = p.lineName as string | undefined;
+        const rayName = p.rayName as string | undefined;
 
         const pThrough = getPt(through, { x: -1, y: 0.5 }, idx);
         const pPar1 = getPt(par1, { x: -3, y: -1.5 }, idx);
@@ -1550,11 +1615,35 @@ export function evaluateGeometryScene(
             lineIntersection(pThrough, add(pThrough, dir), points[cut2P1].pos, points[cut2P2].pos) ||
             add(pThrough, scale(dir, -3.6));
           setDependentPoint(pt2, pTarget2, idx, false);
-          addSeg(pt, pt2, idx, { colorHint: 'parallel' });
+          addSeg(pt, pt2, idx, { isLine: Boolean(lineName), lineName, colorHint: 'parallel' });
           parGroup = (parGroup % 2) + 1;
           parallelArrows.push(
             { id: `par-${idx}-src`, p1: par1, p2: par2, group: parGroup, stepIndex: idx },
             { id: `par-${idx}-dst`, p1: pt, p2: pt2, group: parGroup, stepIndex: idx }
+          );
+        } else if (lineName) {
+          const segDir = dist(pThrough, pTarget) > EPS ? normalize(sub(pTarget, pThrough)) : dir;
+          const end1 = `_par_${lineName}_1_${idx}`;
+          const end2 = `_par_${lineName}_2_${idx}`;
+          setDependentPoint(end1, add(pThrough, scale(segDir, -2.2)), idx, false);
+          setDependentPoint(end2, add(pTarget, scale(segDir, 2.2)), idx, false);
+          addSeg(end1, end2, idx, { isLine: true, lineName, colorHint: 'parallel' });
+          parGroup = (parGroup % 2) + 1;
+          parallelArrows.push(
+            { id: `par-${idx}-src`, p1: par1, p2: par2, group: parGroup, stepIndex: idx },
+            { id: `par-${idx}-dst`, p1: through, p2: pt, group: parGroup, stepIndex: idx }
+          );
+        } else if (rayName) {
+          const rayTip = rayName.startsWith(through) && rayName.length > 1 ? rayName.slice(1) : undefined;
+          const segDir = dist(pThrough, pTarget) > EPS ? normalize(sub(pTarget, pThrough)) : dir;
+          if (rayTip && rayTip !== pt && !points[rayTip]) {
+            setDependentPoint(rayTip, add(pTarget, scale(segDir, 1.8)), idx, false);
+          }
+          addSeg(through, pt, idx, { isRay: true, colorHint: 'parallel' });
+          parGroup = (parGroup % 2) + 1;
+          parallelArrows.push(
+            { id: `par-${idx}-src`, p1: par1, p2: par2, group: parGroup, stepIndex: idx },
+            { id: `par-${idx}-dst`, p1: through, p2: pt, group: parGroup, stepIndex: idx }
           );
         } else {
           addSeg(through, pt, idx, { colorHint: 'parallel' });
@@ -1681,6 +1770,74 @@ export function evaluateGeometryScene(
           addSeg(start, end, idx, { colorHint: 'base' });
         }
         setDependentPoint(pt, pos, idx, true, { type: 'free' });
+        break;
+      }
+
+      case 'POINT_ON_LINE_DISTANCE': {
+        const pt = (p.point as string) || 'M';
+        const lineName = (p.lineName as string) || 'd';
+        const anchorName = (p.anchorPoint as string | undefined) || (p.defaultAnchor as string | undefined);
+        const mult = Number(p.mult) || 1;
+        const isFreeOnLine = Boolean(p.isFreeOnLine);
+
+        // Locate the referenced named line inside previously drawn segments
+        const lineSeg =
+          segments.find((s) => s.isLine && s.lineName === lineName && points[s.from] && points[s.to]) ||
+          segments.find((s) => s.isLine && points[s.from] && points[s.to]);
+
+        let lineBase = { x: 0, y: 0 };
+        let lineDir = { x: 0, y: 1 };
+        if (lineSeg && points[lineSeg.from] && points[lineSeg.to]) {
+          const pA = points[lineSeg.from].pos;
+          const pB = points[lineSeg.to].pos;
+          lineBase = midpoint(pA, pB);
+          lineDir = normalize(sub(pB, pA));
+          if (lineDir.y < -EPS || (Math.abs(lineDir.y) <= EPS && lineDir.x < 0)) {
+            lineDir = scale(lineDir, -1);
+          }
+        }
+
+        let pAnchor = lineBase;
+        if (anchorName) {
+          if (points[anchorName]) {
+            pAnchor = projectPointOnLine(points[anchorName].pos, lineBase, add(lineBase, lineDir));
+          } else {
+            setDependentPoint(anchorName, lineBase, idx, false);
+          }
+        }
+
+        if (isFreeOnLine) {
+          let t = 2.4;
+          if (freePointOverrides[pt]) {
+            t = dot(sub(freePointOverrides[pt], pAnchor), lineDir);
+            if (Math.abs(t) < 0.4) t = t >= 0 ? 0.6 : -0.6;
+          }
+          const pNew = add(pAnchor, scale(lineDir, t));
+          setDependentPoint(pt, pNew, idx, true, { type: 'free' });
+        } else {
+          let d = Number(p.lengthCm) || 3;
+          if (p.equalP1 && p.equalP2 && points[p.equalP1] && points[p.equalP2]) {
+            d = dist(points[p.equalP1].pos, points[p.equalP2].pos) * mult;
+          }
+          let sign = 1;
+          if (freePointOverrides[pt]) {
+            sign = dot(sub(freePointOverrides[pt], pAnchor), lineDir) >= 0 ? 1 : -1;
+          }
+          const pNew = add(pAnchor, scale(lineDir, sign * d));
+          setDependentPoint(pt, pNew, idx, false);
+
+          if (anchorName) {
+            if (p.equalP1 && p.equalP2 && Math.abs(mult - 1) < 1e-3) {
+              eqSegGroup = (eqSegGroup % 3) + 1;
+              equalSegments.push(
+                { id: `eqs-${idx}-pl1`, p1: anchorName, p2: pt, group: eqSegGroup, stepIndex: idx },
+                { id: `eqs-${idx}-pl2`, p1: p.equalP1, p2: p.equalP2, group: eqSegGroup, stepIndex: idx }
+              );
+            } else if (p.lengthCm) {
+              addSeg(anchorName, pt, idx, { lengthLabel: `${p.lengthCm} cm`, colorHint: 'aux' });
+            }
+          }
+        }
         break;
       }
 
