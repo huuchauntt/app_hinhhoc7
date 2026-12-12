@@ -539,7 +539,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
               title={key.title}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertAtCursor(key.insert, false, Boolean(key.combinePrev))}
-              className="min-w-[40px] min-h-[40px] px-2 rounded-lg border border-slate-200 bg-white text-sm font-mono font-medium text-slate-800 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-800 active:scale-95 transition-all"
+              className="min-w-[40px] min-h-[40px] px-2 rounded-lg border border-slate-200 bg-white text-sm font-mono font-medium text-slate-800 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-800 active:scale-95 transition-all touch-manipulation"
             >
               {key.label}
             </button>

@@ -197,7 +197,21 @@ const sampleChecks: Record<string, { requiredPoints: string[]; verify?: (scene: 
       assertApprox(ob, oc, 'OB ≈ OC');
     },
   },
-  'mau-latex': {
+};
+
+const group1Cases: TestCase[] = [
+  ...SAMPLE_PROBLEMS.map((sample, idx) => {
+    const check = sampleChecks[sample.id] || { requiredPoints: [] };
+    return {
+      name: `[Nhóm 1 - Đề ${idx + 1}] ${sample.title}`,
+      text: sample.text,
+      requiredPoints: check.requiredPoints,
+      verify: check.verify,
+    };
+  }),
+  {
+    name: '[Nhóm 1 - Đề 7] Đề chứa mã LaTeX (Thử chuẩn hóa)',
+    text: 'Cho \\(\\triangle ABC\\) vuông tại \\(A\\) có \\(\\widehat{B} = 60^\\circ\\). Gọi \\(M\\) là trung điểm của \\(BC\\). Trên tia đối của tia \\(MA\\) lấy điểm \\(D\\) sao cho \\(MD = MA\\). Nối \\(C\\) với \\(D\\). Chứng minh \\(\\triangle ABM = \\triangle DCM\\), \\(AB \\parallel CD\\), \\(CD \\perp AC\\) và tính \\(\\widehat{ACB}\\).',
     requiredPoints: ['A', 'B', 'C', 'M', 'D'],
     verify: (s) => {
       assertPerp(s, 'A', 'B', 'A', 'C', 'AB ⊥ AC');
@@ -206,17 +220,7 @@ const sampleChecks: Record<string, { requiredPoints: string[]; verify?: (scene: 
       assertPerp(s, 'C', 'D', 'A', 'C', 'CD ⊥ AC');
     },
   },
-};
-
-const group1Cases: TestCase[] = SAMPLE_PROBLEMS.map((sample, idx) => {
-  const check = sampleChecks[sample.id] || { requiredPoints: [] };
-  return {
-    name: `[Nhóm 1 - Đề ${idx + 1}] ${sample.title}`,
-    text: sample.text,
-    requiredPoints: check.requiredPoints,
-    verify: check.verify,
-  };
-});
+];
 
 // Nhóm 2 (11 bài tập lớp 7 thực tế)
 const group2Cases: TestCase[] = [

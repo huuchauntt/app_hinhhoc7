@@ -42,16 +42,11 @@ export const SAMPLE_PROBLEMS: SampleProblem[] = [
     topic: 'Ba đường trung trực',
     text: 'Cho △ABC nhọn (AB < AC). Đường trung trực của AB và đường trung trực của AC cắt nhau tại O. Vẽ đường tròn tâm O bán kính OA. Chứng minh OA = OB = OC và đường tròn (O; OA) đi qua ba đỉnh A, B, C.',
   },
-  {
-    id: 'mau-latex',
-    title: 'Đề chứa mã LaTeX (Thử chuẩn hóa)',
-    topic: 'Chuẩn hóa LaTeX',
-    text: 'Cho \\(\\triangle ABC\\) vuông tại \\(A\\) có \\(\\widehat{B} = 60^\\circ\\). Gọi \\(M\\) là trung điểm của \\(BC\\). Trên tia đối của tia \\(MA\\) lấy điểm \\(D\\) sao cho \\(MD = MA\\). Nối \\(C\\) với \\(D\\). Chứng minh \\(\\triangle ABM = \\triangle DCM\\), \\(AB \\parallel CD\\), \\(CD \\perp AC\\) và tính \\(\\widehat{ACB}\\).',
-  },
 ];
 
 export const MATH_KEYBOARD_KEYS: { label: string; insert: string; title: string; combinePrev?: boolean }[] = [
   { label: '△', insert: '△', title: 'Tam giác' },
+  { label: '∠', insert: '∠', title: 'Góc (ví dụ: ∠xOy, ∠ABC)' },
   { label: '◌̂', insert: '\u0302', title: 'Gắn dấu mũ góc lên chữ cái vừa gõ (ví dụ: B + ◌̂ → B̂)', combinePrev: true },
   { label: 'Â', insert: 'Â', title: 'Góc A (Â)' },
   { label: 'B̂', insert: 'B̂', title: 'Góc B (B̂)' },
@@ -60,12 +55,17 @@ export const MATH_KEYBOARD_KEYS: { label: string; insert: string; title: string;
   { label: '⊥', insert: ' ⊥ ', title: 'Vuông góc' },
   { label: '//', insert: ' // ', title: 'Song song' },
   { label: '∈', insert: ' ∈ ', title: 'Thuộc' },
+  { label: '∉', insert: ' ∉ ', title: 'Không thuộc (ví dụ: A ∉ d)' },
   { label: '∩', insert: ' ∩ ', title: 'Giao điểm' },
   { label: '=', insert: ' = ', title: 'Bằng' },
+  { label: '<', insert: ' < ', title: 'Nhỏ hơn' },
+  { label: '>', insert: ' > ', title: 'Lớn hơn' },
   { label: '≠', insert: ' ≠ ', title: 'Khác' },
   { label: '⇒', insert: ' ⇒ ', title: 'Suy ra' },
   { label: '₁', insert: '₁', title: 'Chỉ số dưới 1' },
   { label: '₂', insert: '₂', title: 'Chỉ số dưới 2' },
+  { label: '₃', insert: '₃', title: 'Chỉ số dưới 3' },
+  { label: '₄', insert: '₄', title: 'Chỉ số dưới 4' },
   { label: 'cm', insert: 'cm', title: 'Xăng-ti-mét' },
 ];
 
