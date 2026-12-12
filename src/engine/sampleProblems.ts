@@ -74,7 +74,7 @@ export const QUICK_TEMPLATES: { label: string; text: string }[] = [
   { label: '△ cân', text: 'Cho △ABC cân tại A.' },
   { label: 'a // b', text: 'Cho hai đường thẳng song song a và b. Đường thẳng c cắt a tại A và cắt b tại B. Biết Â₁ = 65° (góc so le trong với B̂₁).' },
   { label: 'Trung điểm', text: 'Gọi M là trung điểm của cạnh BC.' },
-  { label: 'Phân giác', text: 'Vẽ tia phân giác AD của BÂC (D ∈ BC).' },
+  { label: 'Phân giác', text: 'Vẽ tia phân giác AD của ∠BAC (D ∈ BC).' },
   { label: 'Vuông góc', text: 'Kẻ AH ⊥ BC tại H.' },
   { label: 'Trung trực', text: 'Vẽ đường trung trực d của đoạn thẳng AB.' },
   { label: 'Song song', text: 'Qua M kẻ đường thẳng song song với BC cắt AC tại E.' },

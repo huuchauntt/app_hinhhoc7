@@ -54,6 +54,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
   } | null>(null);
 
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [debouncedText, setDebouncedText] = useState(problemText);
 
@@ -531,7 +532,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap gap-1.5 [scrollbar-width:thin]">
           {MATH_KEYBOARD_KEYS.map((key) => (
             <button
               key={key.label}
@@ -539,7 +540,7 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
               title={key.title}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertAtCursor(key.insert, false, Boolean(key.combinePrev))}
-              className="min-w-[40px] min-h-[40px] px-2 rounded-lg border border-slate-200 bg-white text-sm font-mono font-medium text-slate-800 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-800 active:scale-95 transition-all touch-manipulation"
+              className="shrink-0 min-w-[40px] min-h-[40px] px-2 rounded-lg border border-slate-200 bg-white text-sm font-mono font-medium text-slate-800 hover:bg-sky-50 hover:border-sky-300 hover:text-sky-800 active:scale-95 transition-all touch-manipulation"
             >
               {key.label}
             </button>
@@ -563,86 +564,110 @@ export const ProblemInputPanel: React.FC<ProblemInputPanelProps> = ({
         )}
       </div>
 
-      {/* Parser Mode Selector & Primary Analyze CTA */}
-      <div className="pt-2 border-t border-slate-100 flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-medium text-slate-600 whitespace-nowrap">Cách phân tích</span>
-          <div className="inline-flex flex-wrap items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 max-w-full">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onParserModeChange('hybrid');
-              }}
-              title="Tự động dùng bộ phân tích nhanh và chỉ gọi AI khi gặp câu khó"
-              className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                parserMode === 'hybrid'
-                  ? 'bg-white text-sky-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5 shrink-0" />
-              Tự động
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onParserModeChange('rule-based');
-              }}
-              className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                parserMode === 'rule-based'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5 shrink-0" />
-              Nhanh
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                onParserModeChange('gemini');
-              }}
-              className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                parserMode === 'gemini'
-                  ? 'bg-white text-sky-800 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              AI
-            </button>
-          </div>
+      {/* Advanced Parser Mode Toggle & Primary Analyze CTA */}
+      <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowAdvancedOptions((v) => !v);
+            }}
+            aria-expanded={showAdvancedOptions}
+            className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors py-1"
+          >
+            <span>Tùy chọn nâng cao</span>
+            {showAdvancedOptions ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+          {!showAdvancedOptions && parserMode !== 'hybrid' && (
+            <span className="text-[11px] font-medium text-sky-700">
+              {parserMode === 'gemini' ? 'Chế độ: AI' : 'Chế độ: Nhanh'}
+            </span>
+          )}
         </div>
 
-        <button
-          type="button"
-          disabled={isAnalyzing || !problemText.trim()}
-          onClick={() => {
-            if (isListening) stopListening();
-            soundEngine.playStep();
-            onAnalyze();
-          }}
-          className="w-full min-h-[46px] px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:text-slate-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-        >
-          {isAnalyzing ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              {parserMode === 'gemini'
-                ? 'Đang đọc đề với AI...'
-                : parserMode === 'hybrid'
-                ? 'Đang phân tích thông minh...'
-                : 'Đang phân tích đề...'}
-            </>
-          ) : (
-            <>
-              <Play className="w-4 h-4 fill-current shrink-0" />
-              Phân tích & Vẽ hình
-            </>
-          )}
-        </button>
+        {showAdvancedOptions && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+            <span className="text-xs font-medium text-slate-600 whitespace-nowrap">Cách phân tích</span>
+            <div className="inline-flex flex-wrap items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200/80 max-w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onParserModeChange('hybrid');
+                }}
+                title="Tự động dùng bộ phân tích nhanh và chỉ gọi AI khi gặp câu khó"
+                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  parserMode === 'hybrid'
+                    ? 'bg-white text-sky-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                Tự động
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onParserModeChange('rule-based');
+                }}
+                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  parserMode === 'rule-based'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5 shrink-0" />
+                Nhanh
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onParserModeChange('gemini');
+                }}
+                className={`min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  parserMode === 'gemini'
+                    ? 'bg-white text-sky-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                AI
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className={embedded ? 'sticky bottom-0 z-10 bg-white/95 backdrop-blur-xs pt-1 pb-0.5 -mx-1 px-1' : ''}>
+          <button
+            type="button"
+            disabled={isAnalyzing || !problemText.trim()}
+            onClick={() => {
+              if (isListening) stopListening();
+              soundEngine.playStep();
+              onAnalyze();
+            }}
+            className="w-full min-h-[46px] px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:text-slate-600 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shadow-xs"
+          >
+            {isAnalyzing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                {parserMode === 'gemini'
+                  ? 'Đang đọc đề với AI...'
+                  : parserMode === 'hybrid'
+                  ? 'Đang phân tích thông minh...'
+                  : 'Đang phân tích đề...'}
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                Phân tích & Vẽ hình
+              </>
+            )}
+          </button>
+        </div>
 
         {!problemText.trim() && (
           <p className="text-xs text-slate-600 text-center">
