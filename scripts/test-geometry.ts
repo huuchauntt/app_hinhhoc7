@@ -610,6 +610,22 @@ const group5Cases: TestCase[] = [
       assertCollinear(s, 'C', 'H', 'F', 'H ∈ CF');
     },
   },
+  {
+    name: '[Nhóm 5 - Bài 26 (tam giác tù)] ∠A = 120°, AD ⊥ BC, BE ⊥ AC, CF ⊥ AB, Gọi H là giao điểm các đường thẳng chứa ba đường cao',
+    text: 'Cho △ABC có ∠A = 120°. Vẽ các đường cao AD ⊥ BC (D ∈ BC), BE ⊥ AC (E thuộc đường thẳng AC) và CF ⊥ AB (F thuộc đường thẳng AB). Gọi H là giao điểm của các đường thẳng chứa ba đường cao.',
+    requiredPoints: ['A', 'B', 'C', 'D', 'E', 'F', 'H'],
+    verify: (s) => {
+      assertPerp(s, 'A', 'D', 'B', 'C', 'AD ⊥ BC');
+      assertPerp(s, 'B', 'E', 'A', 'C', 'BE ⊥ AC');
+      assertPerp(s, 'C', 'F', 'A', 'B', 'CF ⊥ AB');
+      assertCollinear(s, 'B', 'D', 'C', 'D ∈ BC');
+      assertCollinear(s, 'A', 'E', 'C', 'E ∈ AC');
+      assertCollinear(s, 'A', 'F', 'B', 'F ∈ AB');
+      assertCollinear(s, 'A', 'H', 'D', 'H ∈ đường thẳng AD');
+      assertCollinear(s, 'B', 'H', 'E', 'H ∈ đường thẳng BE');
+      assertCollinear(s, 'C', 'H', 'F', 'H ∈ đường thẳng CF');
+    },
+  },
 ];
 
 const allCases: TestCase[] = [...group1Cases, ...group2Cases, ...group3Cases, ...group4Cases, ...group5Cases];

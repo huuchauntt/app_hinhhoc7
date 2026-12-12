@@ -2782,6 +2782,9 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       ) ||
       clause.match(
         /(?:(?:các\s+)?đường\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)?\s*(?:đường\s+)?trung\s+tuyến(?:\s+của\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?\s+(?:cắt\s+nhau|giao\s+nhau|đồng\s+quy)\s+tại\s+(?:trọng\s+tâm\s+|điểm\s+)?([A-Z])\b/i
+      ) ||
+      clause.match(
+        /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+giao\s+điểm\s+(?:của\s+)?(?:(?:các\s+)?đường\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)?\s*(?:đường\s+)?trung\s+tuyến(?!\s+[A-Z]{2}\b)(?:\s+của\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
       );
     if (centroidMatch) {
       const isSecondForm = /cắt\s+nhau|giao\s+nhau|đồng\s+quy/i.test(centroidMatch[0]);
@@ -2794,30 +2797,51 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         ? [centroidMatch[2], centroidMatch[3], centroidMatch[4]]
         : knownTriangle;
       const [A, B, C] = verts;
-      const m1 = `_m_${pt}_1`;
-      const m2 = `_m_${pt}_2`;
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'MEDIAN',
-        geogebraCode: `TrungTuyen(${C}, ${m1}, ${A}, ${B})`,
-        params: { vertex: C, point: m1, p1: A, p2: B, partLabel },
-        pedagogicalNote: `Xác định trung điểm cạnh ${A}${B} và kẻ đường trung tuyến từ ${C}.`,
-      });
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'MEDIAN',
-        geogebraCode: `TrungTuyen(${B}, ${m2}, ${A}, ${C})`,
-        params: { vertex: B, point: m2, p1: A, p2: C, partLabel },
-        pedagogicalNote: `Xác định trung điểm cạnh ${A}${C} và kẻ đường trung tuyến từ ${B}.`,
-      });
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'INTERSECTION',
-        geogebraCode: `TrongTam(${pt}, ${verts.join('')})`,
-        params: { point: pt, line1P1: C, line1P2: m1, line2P1: B, line2P2: m2, partLabel },
-        pedagogicalNote: `Trọng tâm ${pt} là giao điểm ba đường trung tuyến của △${verts.join('')}.`,
-        gtItem: `${pt} là trọng tâm △${verts.join('')}`,
-      });
+      const existingMeds = constructedMedians.filter(([v, f]) => verts.includes(v) && !/^_m_/.test(f));
+      if (existingMeds.length >= 2) {
+        const [m1, m2, m3] = existingMeds.slice(-3);
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'INTERSECTION',
+          geogebraCode: `TrongTam(${pt}, ${verts.join('')})`,
+          params: {
+            point: pt,
+            line1P1: m1[0],
+            line1P2: m1[1],
+            line2P1: m2[0],
+            line2P2: m2[1],
+            ...(m3 ? { line3P1: m3[0], line3P2: m3[1] } : {}),
+            partLabel,
+          },
+          pedagogicalNote: `Xác định trọng tâm ${pt} là giao điểm các đường trung tuyến đã dựng của △${verts.join('')}.`,
+          gtItem: `${pt} là trọng tâm △${verts.join('')}`,
+        });
+      } else {
+        const m1 = `_m_${pt}_1`;
+        const m2 = `_m_${pt}_2`;
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'MEDIAN',
+          geogebraCode: `TrungTuyen(${C}, ${m1}, ${A}, ${B})`,
+          params: { vertex: C, point: m1, p1: A, p2: B, partLabel },
+          pedagogicalNote: `Xác định trung điểm cạnh ${A}${B} và kẻ đường trung tuyến từ ${C}.`,
+        });
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'MEDIAN',
+          geogebraCode: `TrungTuyen(${B}, ${m2}, ${A}, ${C})`,
+          params: { vertex: B, point: m2, p1: A, p2: C, partLabel },
+          pedagogicalNote: `Xác định trung điểm cạnh ${A}${C} và kẻ đường trung tuyến từ ${B}.`,
+        });
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'INTERSECTION',
+          geogebraCode: `TrongTam(${pt}, ${verts.join('')})`,
+          params: { point: pt, line1P1: C, line1P2: m1, line2P1: B, line2P2: m2, partLabel },
+          pedagogicalNote: `Trọng tâm ${pt} là giao điểm ba đường trung tuyến của △${verts.join('')}.`,
+          gtItem: `${pt} là trọng tâm △${verts.join('')}`,
+        });
+      }
       continue;
     }
 
@@ -2827,6 +2851,9 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       ) ||
       clause.match(
         /(?:(?:các\s+)?đường\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)?\s*đường\s+cao(?:\s+của\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?\s+(?:cắt\s+nhau|giao\s+nhau|đồng\s+quy)\s+tại\s+(?:trực\s+tâm\s+|điểm\s+)?([A-Z])\b/i
+      ) ||
+      clause.match(
+        /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+giao\s+điểm\s+(?:của\s+)?(?:(?:các\s+)?đường\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)?\s*đường\s+cao(?!\s+[A-Z]{2}\b)(?:\s+của\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
       );
     if (orthoMatch) {
       const isSecondForm = /cắt\s+nhau|giao\s+nhau|đồng\s+quy/i.test(orthoMatch[0]);
@@ -2839,47 +2866,79 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
         ? [orthoMatch[2], orthoMatch[3], orthoMatch[4]]
         : knownTriangle;
       const [A, B, C] = verts;
-      const h1 = `_h_${pt}_1`;
-      const h2 = `_h_${pt}_2`;
-      const h3 = `_h_${pt}_3`;
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'PERPENDICULAR',
-        geogebraCode: `DuongCao(${B}, ${A}, ${C})`,
-        params: { foot: h1, from: B, lineP1: A, lineP2: C, partLabel },
-        pedagogicalNote: `Kẻ đường cao thứ nhất từ đỉnh ${B} vuông góc với ${A}${C}.`,
-      });
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'PERPENDICULAR',
-        geogebraCode: `DuongCao(${C}, ${A}, ${B})`,
-        params: { foot: h2, from: C, lineP1: A, lineP2: B, partLabel },
-        pedagogicalNote: `Kẻ đường cao thứ hai từ đỉnh ${C} vuông góc với ${A}${B}.`,
-      });
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'PERPENDICULAR',
-        geogebraCode: `DuongCao(${A}, ${B}, ${C})`,
-        params: { foot: h3, from: A, lineP1: B, lineP2: C, partLabel },
-        pedagogicalNote: `Kẻ đường cao thứ ba từ đỉnh ${A} vuông góc với ${B}${C}.`,
-      });
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'INTERSECTION',
-        geogebraCode: `TrucTam(${pt}, ${verts.join('')})`,
-        params: { point: pt, line1P1: B, line1P2: h1, line2P1: C, line2P2: h2, line3P1: A, line3P2: h3, partLabel },
-        pedagogicalNote: `Trực tâm ${pt} là giao điểm ba đường cao (hoặc các đường thẳng chứa ba đường cao) của △${verts.join('')}.`,
-        gtItem: `${pt} là trực tâm △${verts.join('')}`,
-      });
+      const existingAlts = constructedAltitudes.filter(([f, t]) => verts.includes(f) && !/^_(?:h|perp)_/.test(t));
+      if (existingAlts.length >= 2) {
+        const [a1, a2, a3] = existingAlts.slice(-3);
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'INTERSECTION',
+          geogebraCode: `TrucTam(${pt}, ${verts.join('')})`,
+          params: {
+            point: pt,
+            line1P1: a1[0],
+            line1P2: a1[1],
+            line2P1: a2[0],
+            line2P2: a2[1],
+            ...(a3 ? { line3P1: a3[0], line3P2: a3[1] } : {}),
+            partLabel,
+          },
+          pedagogicalNote: `Kéo dài các đường cao đã vẽ cắt nhau tại trực tâm ${pt} của △${verts.join('')}.`,
+          gtItem: `${pt} là trực tâm △${verts.join('')}`,
+        });
+      } else {
+        const h1 = `_h_${pt}_1`;
+        const h2 = `_h_${pt}_2`;
+        const h3 = `_h_${pt}_3`;
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'PERPENDICULAR',
+          geogebraCode: `DuongCao(${B}, ${A}, ${C})`,
+          params: { foot: h1, from: B, lineP1: A, lineP2: C, partLabel },
+          pedagogicalNote: `Kẻ đường cao thứ nhất từ đỉnh ${B} vuông góc với ${A}${C}.`,
+        });
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'PERPENDICULAR',
+          geogebraCode: `DuongCao(${C}, ${A}, ${B})`,
+          params: { foot: h2, from: C, lineP1: A, lineP2: B, partLabel },
+          pedagogicalNote: `Kẻ đường cao thứ hai từ đỉnh ${C} vuông góc với ${A}${B}.`,
+        });
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'PERPENDICULAR',
+          geogebraCode: `DuongCao(${A}, ${B}, ${C})`,
+          params: { foot: h3, from: A, lineP1: B, lineP2: C, partLabel },
+          pedagogicalNote: `Kẻ đường cao thứ ba từ đỉnh ${A} vuông góc với ${B}${C}.`,
+        });
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'INTERSECTION',
+          geogebraCode: `TrucTam(${pt}, ${verts.join('')})`,
+          params: { point: pt, line1P1: B, line1P2: h1, line2P1: C, line2P2: h2, line3P1: A, line3P2: h3, partLabel },
+          pedagogicalNote: `Trực tâm ${pt} là giao điểm ba đường cao (hoặc các đường thẳng chứa ba đường cao) của △${verts.join('')}.`,
+          gtItem: `${pt} là trực tâm △${verts.join('')}`,
+        });
+      }
       continue;
     }
 
-    const circumCenterMatch = clause.match(
-      /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+(?:tâm\s+(?:đường\s+tròn\s+)?ngoại\s+tiếp|giao\s+điểm\s+(?:của\s+)?ba\s+đường\s+trung\s+trực)(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
-    );
+    const circumCenterMatch =
+      clause.match(
+        /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+(?:tâm\s+(?:đường\s+tròn\s+)?ngoại\s+tiếp|giao\s+điểm\s+(?:của\s+)?(?:(?:các\s+)?đường\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)?\s*đường\s+trung\s+trực)(?!\s+(?:của\s+)?(?:cạnh|đoạn(?:\s+thẳng)?\s+)?[A-Z]{2}\b)(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
+      ) ||
+      clause.match(
+        /(?:(?:các\s+)?đường\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)\s*đường\s+trung\s+trực(?:\s+của\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?\s+(?:cắt\s+nhau|giao\s+nhau|đồng\s+quy)\s+tại\s+(?:điểm\s+|tâm(?:\s+(?:đường\s+tròn\s+)?ngoại\s+tiếp)?\s+)?([A-Z])\b/i
+      );
     if (circumCenterMatch) {
-      const pt = circumCenterMatch[1];
-      const verts = circumCenterMatch[2] ? [circumCenterMatch[2], circumCenterMatch[3], circumCenterMatch[4]] : knownTriangle;
+      const isSecondForm = /cắt\s+nhau|giao\s+nhau|đồng\s+quy/i.test(circumCenterMatch[0]);
+      const pt = isSecondForm ? circumCenterMatch[4] : circumCenterMatch[1];
+      const verts = isSecondForm
+        ? circumCenterMatch[1]
+          ? [circumCenterMatch[1], circumCenterMatch[2], circumCenterMatch[3]]
+          : knownTriangle
+        : circumCenterMatch[2]
+        ? [circumCenterMatch[2], circumCenterMatch[3], circumCenterMatch[4]]
+        : knownTriangle;
       const [A, B, C] = verts;
       addStep({
         originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
@@ -2901,21 +2960,53 @@ export function parseGeometryRuleBased(rawInput: string): ParseResult {
       continue;
     }
 
-    const inCenterMatch = clause.match(
-      /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+(?:tâm\s+(?:đường\s+tròn\s+)?nội\s+tiếp|giao\s+điểm\s+(?:của\s+)?ba\s+(?:đường|tia)\s+phân\s+giác)(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
-    );
+    const inCenterMatch =
+      clause.match(
+        /(?:gọi|cho|lấy|vẽ)?\s*([A-Z])\s+là\s+(?:tâm\s+(?:đường\s+tròn\s+)?nội\s+tiếp|giao\s+điểm\s+(?:của\s+)?(?:(?:các\s+)?(?:đường|tia)\s+thẳng\s+chứa\s+)?(?:ba|3|hai|2|các)?\s*(?:đường|tia)\s+phân\s+giác(?:\s+trong)?)(?!\s+(?:của\s+)?(?:góc\s+)?[A-Z]{1,3}\b|\s+[A-Z]{2}\b)(?:\s+của)?(?:\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?/i
+      ) ||
+      clause.match(
+        /(?:ba|3|các)\s+(?:đường|tia)\s+phân\s+giác(?:\s+trong)?(?:\s+của\s+(?:△|tam\s+giác)\s*([A-Z])([A-Z])([A-Z]))?\s+(?:cắt\s+nhau|giao\s+nhau|đồng\s+quy)\s+tại\s+(?:điểm\s+|tâm(?:\s+(?:đường\s+tròn\s+)?nội\s+tiếp)?\s+)?([A-Z])\b/i
+      );
     if (inCenterMatch) {
-      const pt = inCenterMatch[1];
-      const verts = inCenterMatch[2] ? [inCenterMatch[2], inCenterMatch[3], inCenterMatch[4]] : knownTriangle;
+      const isSecondForm = /cắt\s+nhau|giao\s+nhau|đồng\s+quy/i.test(inCenterMatch[0]);
+      const pt = isSecondForm ? inCenterMatch[4] : inCenterMatch[1];
+      const verts = isSecondForm
+        ? inCenterMatch[1]
+          ? [inCenterMatch[1], inCenterMatch[2], inCenterMatch[3]]
+          : knownTriangle
+        : inCenterMatch[2]
+        ? [inCenterMatch[2], inCenterMatch[3], inCenterMatch[4]]
+        : knownTriangle;
       const [A, B, C] = verts;
-      addStep({
-        originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
-        commandType: 'BISECTOR_INTERSECTION',
-        geogebraCode: `TamNoiTiep(${pt}, ${verts.join('')})`,
-        params: { point: pt, ray1a: A, vertex1: B, ray1b: C, ray2a: A, vertex2: C, ray2b: B, partLabel },
-        pedagogicalNote: `Kẻ hai tia phân giác từ đỉnh ${B} và ${C} cắt nhau tại ${pt} (giao điểm 3 đường phân giác của △${verts.join('')}).`,
-        gtItem: `${pt} là tâm nội tiếp △${verts.join('')}`,
-      });
+      const existingBis = constructedBisectors.filter(([v]) => verts.includes(v));
+      if (existingBis.length >= 2) {
+        const [b1, b2, b3] = existingBis.slice(-3);
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'INTERSECTION',
+          geogebraCode: `TamNoiTiep(${pt}, ${verts.join('')})`,
+          params: {
+            point: pt,
+            line1P1: b1[0],
+            line1P2: b1[1],
+            line2P1: b2[0],
+            line2P2: b2[1],
+            ...(b3 ? { line3P1: b3[0], line3P2: b3[1] } : {}),
+            partLabel,
+          },
+          pedagogicalNote: `Xác định giao điểm ${pt} của các đường phân giác đã dựng của △${verts.join('')}.`,
+          gtItem: `${pt} là tâm nội tiếp △${verts.join('')}`,
+        });
+      } else {
+        addStep({
+          originalSentence: partLabel ? `${partLabel}) ${clause}` : clause,
+          commandType: 'BISECTOR_INTERSECTION',
+          geogebraCode: `TamNoiTiep(${pt}, ${verts.join('')})`,
+          params: { point: pt, ray1a: A, vertex1: B, ray1b: C, ray2a: A, vertex2: C, ray2b: B, partLabel },
+          pedagogicalNote: `Kẻ hai tia phân giác từ đỉnh ${B} và ${C} cắt nhau tại ${pt} (giao điểm 3 đường phân giác của △${verts.join('')}).`,
+          gtItem: `${pt} là tâm nội tiếp △${verts.join('')}`,
+        });
+      }
       continue;
     }
 
